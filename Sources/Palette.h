@@ -1,0 +1,24 @@
+#import <AppKit/AppKit.h>
+#import "GroupStore.h"
+
+// The type-to-filter group picker: a floating, translucent, non-activating panel.
+@interface GroupPalette : NSWindowController <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSWindowDelegate>
+
+@property (readonly) NSTextField *search;
+@property (readonly) NSTableView *table;
+@property (readonly) NSArray<NSString *> *matches;  // rows shown, in order
+@property (readonly) NSString *choice;               // set once the user confirms
+@property (readonly) NSInteger createRow;            // row of the "Create …" entry, or -1
+@property (readonly) BOOL closing;
+
+// When `adding`, a name that matches no group is offered as a new one, and
+// `suggestion` is offered while the search field is empty.
+- (instancetype)initWithStore:(GroupStore *)store adding:(BOOL)adding suggestion:(NSString *)suggestion;
+
+- (void)refresh;  // recompute `matches` from the search field
+- (void)dismiss;
+
+@end
+
+// Shows the palette and blocks until it closes. Returns the chosen name, or nil.
+NSString *PickGroup(GroupStore *store, BOOL adding, NSString *suggestion);

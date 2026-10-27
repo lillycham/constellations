@@ -18,6 +18,17 @@ Press Control-Option-Command-L or choose **Update saved layout** from the menu a
 
 It tries to focus the last window added, not the last one used. Closed windows are reported. Moves are verified individually. The palette has automated ordering, filtering and arrow-navigation checks. Group editing, reconnection, persistence and layout have not yet been verified end-to-end. It does not reopen closed windows or implement a visual constellation.
 
+When some windows cannot be summoned or laid out, the alert lists each window with the reason. After a move the app waits up to one second for the Accessibility API to list the window before it applies the layout.
+
+## Source layout
+
+- `Sources/main.m`: menu bar app, hotkeys and the `--test-palette`, `--test-panel` and `--render-palette` self-tests.
+- `Sources/Actions.m`: add, summon, update layout and manage groups.
+- `Sources/Palette.m`: the group picker panel.
+- `Sources/GroupStore.m`: saved groups and recent order.
+- `Sources/Windows.m`: window records, reconnection and layout through the Accessibility API.
+- `Sources/Spaces.m`: private SkyLight calls to read and move Spaces.
+
 ## SkyLight probe
 
 `probe.m` opens a disposable window in a separate process, moves it to another normal Space on the same display with `SLSBridgedMoveWindowsToManagedSpaceOperation`, checks membership, and moves it back. It closes the test window when finished. It needs two normal Spaces on one display. It uses private APIs and is exploratory code, not a window manager.
