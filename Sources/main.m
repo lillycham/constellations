@@ -139,9 +139,16 @@ static int TestPanel(void) {
   [palette.window makeKeyAndOrderFront:nil];
   [palette.window makeFirstResponder:palette.search];
 
-  __block BOOL becameKey = NO;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-    becameKey = palette.window.isKeyWindow;
+  // Wait for the panel to become key instead of guessing how long that takes.
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+  while (!palette.window.isKeyWindow && deadline.timeIntervalSinceNow > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  }
+  BOOL becameKey = palette.window.isKeyWindow;
+
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    // Clear anything typed into the live panel meanwhile, so Return picks the first row.
+    Type(palette, @"");
     Press(palette, @selector(insertNewline:));
   });
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
