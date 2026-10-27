@@ -133,7 +133,7 @@ static int TestPanel(void) {
   [NSApplication sharedApplication];
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   GroupStore *store = TestStore(@{@"Writing": [NSMutableArray array]}, @[@"Writing"]);
-  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store adding:NO suggestion:nil];
+  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store mode:PaletteModeRecall suggestion:nil];
   [palette.window center];
   [palette.window makeKeyAndOrderFront:nil];
   [palette.window makeFirstResponder:palette.search];
@@ -156,7 +156,9 @@ static int TestPanel(void) {
   return 0;
 }
 
-static int RenderPalette(const char *path) {
+// With `focused`, the panel is shown briefly and its field made first responder,
+// so the render shows the field as it looks live, not as it looks offscreen.
+static int RenderPalette(const char *path, PaletteMode mode, BOOL focused) {
   [NSApplication sharedApplication];
   NSMutableArray *(^windows)(NSUInteger) = ^NSMutableArray *(NSUInteger count) {
     NSMutableArray *array = [NSMutableArray array];
@@ -164,10 +166,16 @@ static int RenderPalette(const char *path) {
     return array;
   };
   GroupStore *store = TestStore(@{@"Writing": windows(2), @"Research": windows(3), @"Music": windows(1)}, @[@"Writing", @"Research", @"Music"]);
-  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store adding:NO suggestion:nil];
+  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store mode:mode suggestion:mode == PaletteModeAdd ? @"Notes" : nil];
+  if (focused) {
+    [palette.window makeKeyAndOrderFront:nil];
+    [palette.window makeFirstResponder:palette.search];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  }
   NSView *view = palette.window.contentView;
   NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
   [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
+  if (focused) [palette.window orderOut:nil];
   NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   return [png writeToFile:[NSString stringWithUTF8String:path] atomically:YES] ? 0 : 1;
 }
@@ -176,7 +184,7 @@ static int RenderPalette(const char *path) {
 static int TestPalette(void) {
   [NSApplication sharedApplication];
   GroupStore *store = TestStore(@{@"Akyuu": [NSMutableArray array], @"Research": [NSMutableArray array], @"Archive": [NSMutableArray array]}, @[@"Research", @"Akyuu", @"Archive"]);
-  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store adding:NO suggestion:nil];
+  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store mode:PaletteModeRecall suggestion:nil];
 
   if (![palette.matches isEqualToArray:store.recent] || palette.table.selectedRow != 0) return 10;
   Type(palette, @"ak");
@@ -192,7 +200,7 @@ static int TestPalette(void) {
   Press(palette, @selector(moveDown:));
   if (palette.matches.count || palette.table.selectedRow != -1) return 14;
 
-  GroupPalette *adding = [[GroupPalette alloc] initWithStore:store adding:YES suggestion:@"New project"];
+  GroupPalette *adding = [[GroupPalette alloc] initWithStore:store mode:PaletteModeAdd suggestion:@"New project"];
   if (adding.createRow != 0 || ![adding.matches.firstObject isEqualToString:@"New project"]) return 15;
   Type(adding, @"ak");
   if (![adding.matches.firstObject isEqualToString:@"Akyuu"] || adding.createRow != 1) return 16;
@@ -209,7 +217,18 @@ int main(int argc, const char **argv) {
   @autoreleasepool {
     if (argc == 2 && strcmp(argv[1], "--test-panel") == 0) return TestPanel();
     if (argc == 2 && strcmp(argv[1], "--test-palette") == 0) return TestPalette();
-    if (argc == 3 && strcmp(argv[1], "--render-palette") == 0) return RenderPalette(argv[2]);
+    // --render-palette <png> [add|layout|manage] [focus]; recall is the default mode
+    if (argc >= 3 && strcmp(argv[1], "--render-palette") == 0) {
+      PaletteMode mode = PaletteModeRecall;
+      BOOL focused = NO;
+      for (int i = 3; i < argc; i++) {
+        if (strcmp(argv[i], "add") == 0) mode = PaletteModeAdd;
+        if (strcmp(argv[i], "layout") == 0) mode = PaletteModeUpdateLayout;
+        if (strcmp(argv[i], "manage") == 0) mode = PaletteModeManage;
+        if (strcmp(argv[i], "focus") == 0) focused = YES;
+      }
+      return RenderPalette(argv[2], mode, focused);
+    }
 
     if (!SpacesAvailable() || !WindowsAvailable()) {
       fprintf(stderr, "Required macOS window APIs unavailable.\n");

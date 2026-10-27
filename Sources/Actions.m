@@ -65,7 +65,7 @@ void ActionAddFocusedWindow(void) {
   }
 
   GroupStore *store = GroupStore.shared;
-  NSString *name = PickGroup(store, YES, SuggestGroupName(window));
+  NSString *name = PickGroup(store, PaletteModeAdd, SuggestGroupName(window));
   if (!name) return;
 
   if (!store.groups[name]) {
@@ -98,7 +98,7 @@ void ActionUpdateLayout(void) {
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Add a window to a group first."); return; }
 
-  NSString *name = PickGroup(store, NO, nil);
+  NSString *name = PickGroup(store, PaletteModeUpdateLayout, nil);
   if (!name) return;
 
   NSMutableArray *updated = [NSMutableArray array];
@@ -217,7 +217,7 @@ void ActionSummonGroup(void) {
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Focus a window and press Control-Option-Command-G to add it."); return; }
 
-  NSString *name = PickGroup(store, NO, nil);
+  NSString *name = PickGroup(store, PaletteModeRecall, nil);
   if (!name) return;
   NSMutableArray *members = [store.groups[name] mutableCopy];
   if (!members) { ActionsShowAlert(@"Group not found", @"Enter the exact group name."); return; }
@@ -328,7 +328,7 @@ void ActionManageGroups(void) {
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Add a window to a group first."); return; }
 
-  NSString *name = PickGroup(store, NO, nil);
+  NSString *name = PickGroup(store, PaletteModeManage, nil);
   if (!name) return;
 
   while (store.groups[name]) {
