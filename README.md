@@ -33,6 +33,24 @@ When some windows cannot be recalled or laid out, the alert lists each window wi
 - `Sources/Windows.m`: window records, reconnection and layout through the Accessibility API.
 - `Sources/Spaces.m`: private SkyLight calls to read and move Spaces.
 
+`--render-palette <png> [add|layout|manage] [focus]` writes an image of a palette with sample data. Use `focus` to render the field as it looks live: a focused field draws its text higher than an unfocused one.
+
+## Demo recording
+
+`demo/demo.sh` plays a scripted run with invented TextEdit and Finder windows, so a recording shows nothing personal. Run `sh demo/build.sh` first. It builds a copy of the app with its own bundle ID, so the demo never reads or changes your saved constellations. Then run:
+
+```sh
+RECORD=1 REGION=0,40,1152,648 START_DELAY=5 sh demo/demo.sh
+```
+
+The recording goes to `build/demo.mov`. `demo/overlay.m` draws the key captions inside the recorded region. Before you start:
+
+- Quit the real Constellations, so the two apps do not compete for the hotkeys.
+- Have at least two desktops and start on the first.
+- Close other windows on those desktops, hide desktop icons, and turn on Do Not Disturb.
+- Keep your hands off the keyboard while it runs.
+- Give the app that runs `osascript` Accessibility permission, and give the demo app its own on first launch.
+
 ## SkyLight probe
 
 `probe.m` opens a disposable window in a separate process, moves it to another normal Space on the same display with `SLSBridgedMoveWindowsToManagedSpaceOperation`, checks membership, and moves it back. It closes the test window when finished. It needs two normal Spaces on one display. It uses private APIs and is exploratory code, not a window manager.
