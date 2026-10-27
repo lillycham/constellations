@@ -12,6 +12,10 @@ The palette is a non-activating, translucent panel. It closes when Escape is pre
 
 The app requests Accessibility permission on first use. Grant it in System Settings and try again. Groups and recent order are saved across app restarts. Original live windows are identified by process ID, process start time, bundle ID and window ID.
 
+The **Experimental order-aware raise** menu setting is off by default. When enabled, the app waits for each group window to be focused and clear of overlapping normal windows, then verifies the group. If a request or check fails, it retries with the original fixed-delay method and reports a failure if the final check does not pass. Normal-window overlap is a conservative approximation; floating windows and unusual window shapes are not fully modelled.
+
+For diagnostics, set the `OrderDiagnostics` user default to true. The system log then includes window IDs, blockers, errors and elapsed times. The polling timeout does not guarantee a bound on all AX calls. This experimental option still needs wider testing with different apps and Spaces.
+
 Use **Manage groups…** from the menu to inspect members, remove a window, rename a group or delete it. Missing members are marked. On summon, if a saved window is missing, the app looks for accessible windows with the same nonempty app bundle ID and exact saved title. It offers a replacement only when there is one candidate, and asks before reconnecting it. A changed title, duplicate or inaccessible window will remain missing. It never opens an app or document. Entries made by older builds may lack a saved title; remove and add those windows again to enable reconnection.
 
 Press Control-Option-Command-L or choose **Update saved layout** from the menu and select a group to capture its positions and sizes. If any member cannot be read, the previous layout is kept. On summon, the layout is applied relative to the target display. Windows without a saved layout are left as they are. Windows on another Space may not be available to the Accessibility API for layout capture; summon them first if needed. Some apps may reject resizing or movement.

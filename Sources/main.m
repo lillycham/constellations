@@ -35,6 +35,11 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
 - (void)summon:(id)sender { ActionSummonGroup(); }
 - (void)updateLayout:(id)sender { ActionUpdateLayout(); }
 - (void)manage:(id)sender { ActionManageGroups(); }
+- (void)toggleOrderAware:(NSMenuItem *)sender {
+  BOOL enabled = ![NSUserDefaults.standardUserDefaults boolForKey:@"ExperimentalOrderAwareRaise"];
+  [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"ExperimentalOrderAwareRaise"];
+  sender.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+}
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 
 - (NSMenu *)makeMenu {
@@ -46,6 +51,10 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
   item(@"Summon group  ⌃⌥⌘P", @selector(summon:));
   item(@"Update saved layout  ⌃⌥⌘L", @selector(updateLayout:));
   item(@"Manage groups…", @selector(manage:));
+  [menu addItem:NSMenuItem.separatorItem];
+  NSMenuItem *experimental = [menu addItemWithTitle:@"Experimental order-aware raise" action:@selector(toggleOrderAware:) keyEquivalent:@""];
+  experimental.target = self;
+  experimental.state = [NSUserDefaults.standardUserDefaults boolForKey:@"ExperimentalOrderAwareRaise"] ? NSControlStateValueOn : NSControlStateValueOff;
   [menu addItem:NSMenuItem.separatorItem];
   item(@"Quit", @selector(quit:));
   return menu;

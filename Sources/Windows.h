@@ -39,5 +39,10 @@ NSString *WindowApplyLayout(NSDictionary *record, CGDirectDisplayID display);
 // Activates the window's app and raises the window.
 void WindowRaise(NSDictionary *record);
 
+// Experimental path: bound AX messaging where the API permits it and return
+// an error instead of silently ignoring failed lookup or raise requests.
+NSString *WindowRaiseChecked(NSDictionary *record, NSTimeInterval timeout);
+BOOL WindowIsFocused(NSDictionary *record, NSTimeInterval timeout);
+
 // "Safari — Page title", for messages.
 NSString *WindowDescription(NSDictionary *record);

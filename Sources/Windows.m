@@ -1,4 +1,5 @@
 #import "Windows.h"
+#import "LayoutRecovery.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <dlfcn.h>
 #import <math.h>
@@ -234,7 +235,7 @@ NSString *WindowApplyLayout(NSDictionary *record, CGDirectDisplayID display) {
 
   // Right after a move, the app may not list the window yet.
   AXUIElementRef window = FindWindowWaiting(record, AXLagAllowance);
-  if (!window) return @"not visible to Accessibility after the move";
+  if (!window) return WindowLayoutUnavailable;
 
   CGRect bounds = CGDisplayBounds(display);
   CGPoint origin = CGPointMake(bounds.origin.x + [layout[@"x"] doubleValue] * bounds.size.width,
@@ -259,4 +260,43 @@ void WindowRaise(NSDictionary *record) {
   if (!window) return;
   AXUIElementPerformAction(window, kAXRaiseAction);
   CFRelease(window);
+}
+
+NSString *WindowRaiseChecked(NSDictionary *record, NSTimeInterval timeout) {
+  if (!WindowIsSameProcess(record)) return @"the owning app has changed";
+  pid_t pid = [record[WindowKeyPID] intValue];
+  NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+  [app activateWithOptions:0];
+  AXUIElementRef element = AXUIElementCreateApplication(pid);
+  AXUIElementSetMessagingTimeout(element, (float)timeout);
+  CFTypeRef raw = NULL;
+  AXError error = AXUIElementCopyAttributeValue(element, kAXWindowsAttribute, &raw);
+  CFRelease(element);
+  if (error != kAXErrorSuccess || !raw) return [NSString stringWithFormat:@"window lookup failed (AX error %d)", (int)error];
+  AXUIElementRef window = NULL;
+  for (id candidate in (__bridge NSArray *)raw) {
+    if (WindowIDOfElement((__bridge AXUIElementRef)candidate) == [record[WindowKeyID] unsignedIntValue]) {
+      window = (AXUIElementRef)CFRetain((__bridge CFTypeRef)candidate); break;
+    }
+  }
+  CFRelease(raw);
+  if (!window) return @"the app did not expose the window";
+  AXUIElementSetMessagingTimeout(window, (float)timeout);
+  error = AXUIElementPerformAction(window, kAXRaiseAction);
+  CFRelease(window);
+  return error == kAXErrorSuccess ? nil : [NSString stringWithFormat:@"raise failed (AX error %d)", (int)error];
+}
+
+BOOL WindowIsFocused(NSDictionary *record, NSTimeInterval timeout) {
+  pid_t pid = [record[WindowKeyPID] intValue];
+  if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) return NO;
+  AXUIElementRef app = AXUIElementCreateApplication(pid);
+  AXUIElementSetMessagingTimeout(app, (float)timeout);
+  CFTypeRef raw = NULL;
+  AXError error = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &raw);
+  CFRelease(app);
+  if (error != kAXErrorSuccess || !raw) { if (raw) CFRelease(raw); return NO; }
+  CGWindowID wid = WindowIDOfElement((AXUIElementRef)raw);
+  CFRelease(raw);
+  return wid == [record[WindowKeyID] unsignedIntValue];
 }

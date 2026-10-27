@@ -4,9 +4,12 @@
 #import "Palette.h"
 #import "Spaces.h"
 #import "Windows.h"
+#import "WindowOrder.h"
+#import "LayoutRecovery.h"
 
 void (^ActionsShowConfirmation)(NSString *message);
 static pid_t lastExternalPID;
+static BOOL summonInProgress;
 
 void ActionsNoteExternalApp(pid_t pid) { lastExternalPID = pid; }
 
@@ -49,6 +52,7 @@ static NSString *SuggestGroupName(NSDictionary *window) {
 }
 
 void ActionAddFocusedWindow(void) {
+  if (summonInProgress) return;
   if (!RequireAccessibility(@"Allow Constellations to control windows in System Settings, then try again.")) return;
 
   NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -89,6 +93,7 @@ void ActionAddFocusedWindow(void) {
 #pragma mark - Layout
 
 void ActionUpdateLayout(void) {
+  if (summonInProgress) return;
   if (!RequireAccessibility(@"Allow Constellations to control windows in System Settings.")) return;
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Add a window to a group first."); return; }
@@ -140,10 +145,10 @@ static NSDictionary *ReconnectedRecord(NSString *groupName, NSMutableArray *memb
   return replacement;
 }
 
-static void ReportSummon(NSString *groupName, NSUInteger moved, NSArray<NSString *> *problems) {
+static void ReportSummon(NSString *groupName, NSUInteger moved, NSUInteger total, NSArray<NSString *> *problems) {
   if (!problems.count) return;
   NSString *list = [@"• " stringByAppendingString:[problems componentsJoinedByString:@"\n• "]];
-  NSString *message = [NSString stringWithFormat:@"%lu of %lu windows in %@ were brought here.\n\n%@", (unsigned long)moved, (unsigned long)(moved + problems.count), groupName, list];
+  NSString *message = [NSString stringWithFormat:@"%lu of %lu windows in %@ were brought here.\n\n%@", (unsigned long)moved, (unsigned long)total, groupName, list];
   ActionsShowAlert(@"Some windows need attention", message);
 }
 
@@ -157,7 +162,58 @@ static void RaiseAll(NSArray<NSDictionary *> *records) {
   }
 }
 
+static NSArray *OnScreenSnapshot(void) {
+  CFArrayRef info = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+  return info ? CFBridgingRelease(info) : @[];
+}
+
+static BOOL OrderDiagnosticsEnabled(void) {
+  return [NSUserDefaults.standardUserDefaults boolForKey:@"OrderDiagnostics"];
+}
+
+static BOOL WaitForOrder(NSArray<NSNumber *> *wanted, NSSet<NSNumber *> *group, NSDictionary *focus, NSTimeInterval timeout) {
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+  WindowOrderResult *state = nil;
+  do {
+    state = WindowOrderCheck(OnScreenSnapshot(), wanted, group, getpid());
+    if (state.clear && (!focus || WindowIsFocused(focus, 0.25))) return YES;
+    if ([deadline timeIntervalSinceNow] <= 0) break;
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+  } while (YES);
+  if (OrderDiagnosticsEnabled()) NSLog(@"Order check timed out: missing=%@ blockers=%@", state.missing, state.blockers);
+  return NO;
+}
+
+// Experimental mode. If a request or readiness check fails, try the existing
+// path, then verify the whole group instead of claiming success unconditionally.
+static void RaiseAllOrderAware(NSArray<NSDictionary *> *records, NSMutableArray<NSString *> *problems) {
+  if (!records.count) return;
+  NSMutableArray<NSNumber *> *ids = [NSMutableArray arrayWithCapacity:records.count];
+  for (NSDictionary *record in records) [ids addObject:record[WindowKeyID]];
+  NSSet<NSNumber *> *group = [NSSet setWithArray:ids];
+  BOOL fallback = NO;
+  for (NSDictionary *record in records) {
+    NSDate *start = [NSDate date];
+    NSString *failure = WindowRaiseChecked(record, 0.25);
+    BOOL ready = !failure && WaitForOrder(@[record[WindowKeyID]], group, record, 0.25);
+    if (OrderDiagnosticsEnabled()) NSLog(@"Raise window %@: %.1f ms, ready=%d, error=%@", record[WindowKeyID], -start.timeIntervalSinceNow * 1000, ready, failure ?: @"none");
+    if (!ready) { fallback = YES; break; }
+  }
+  if (!fallback && !WaitForOrder(ids, group, records.lastObject, 0.25)) fallback = YES;
+  if (fallback) {
+    if (OrderDiagnosticsEnabled()) NSLog(@"Order-aware raise: using fixed-delay fallback");
+    RaiseAll(records);
+    if (!WaitForOrder(ids, group, records.lastObject, 0.25)) {
+      [problems addObject:@"Could not confirm that all group windows are visible in front."];
+    }
+  }
+}
+
 void ActionSummonGroup(void) {
+  if (summonInProgress) return;
+  if (!RequireAccessibility(@"Allow Constellations to control windows in System Settings, then try again.")) return;
+  summonInProgress = YES;
+  @try {
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Focus a window and press Control-Option-Command-G to add it."); return; }
 
@@ -197,14 +253,25 @@ void ActionSummonGroup(void) {
     }
 
     [arrived addObject:record];
-    NSString *layoutProblem = WindowApplyLayout(record, display);
+    BOOL retried = NO;
+    NSString *layoutProblem = ApplyLayoutWithRecovery(^NSString *{
+      return WindowApplyLayout(record, display);
+    }, ^{
+      NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:[record[WindowKeyPID] intValue]];
+      [owner activateWithOptions:0];
+    }, &retried);
+    if (retried && OrderDiagnosticsEnabled()) NSLog(@"Layout retry for window %@: %@", record[WindowKeyID], layoutProblem ?: @"ok");
     if (layoutProblem) {
       [problems addObject:[NSString stringWithFormat:@"%@: moved here, but %@", WindowDescription(record), layoutProblem]];
     }
   }
 
-  RaiseAll(arrived);
-  ReportSummon(name, arrived.count, problems);
+  if ([NSUserDefaults.standardUserDefaults boolForKey:@"ExperimentalOrderAwareRaise"]) RaiseAllOrderAware(arrived, problems);
+  else RaiseAll(arrived);
+  ReportSummon(name, arrived.count, members.count, problems);
+  } @finally {
+    summonInProgress = NO;
+  }
 }
 
 #pragma mark - Manage
@@ -257,6 +324,7 @@ static BOOL ConfirmDelete(NSString *name) {
 }
 
 void ActionManageGroups(void) {
+  if (summonInProgress) return;
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Add a window to a group first."); return; }
 
