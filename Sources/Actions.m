@@ -209,11 +209,7 @@ static void RaiseAllOrderAware(NSArray<NSDictionary *> *records, NSMutableArray<
   }
 }
 
-void ActionSummonGroup(void) {
-  if (summonInProgress) return;
-  if (!RequireAccessibility(@"Allow Constellations to control windows in System Settings, then try again.")) return;
-  summonInProgress = YES;
-  @try {
+static void Summon(void) {
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No constellations yet", @"Focus a window and press Control-Option-Command-G to add it."); return; }
 
@@ -269,9 +265,15 @@ void ActionSummonGroup(void) {
   if ([NSUserDefaults.standardUserDefaults boolForKey:@"ExperimentalOrderAwareRaise"]) RaiseAllOrderAware(arrived, problems);
   else RaiseAll(arrived);
   ReportSummon(name, arrived.count, members.count, problems);
-  } @finally {
-    summonInProgress = NO;
-  }
+}
+
+// Other actions wait while a summon runs, so they cannot move windows underneath it.
+void ActionSummonGroup(void) {
+  if (summonInProgress) return;
+  if (!RequireAccessibility(@"Allow Constellations to control windows in System Settings, then try again.")) return;
+  summonInProgress = YES;
+  Summon();
+  summonInProgress = NO;
 }
 
 #pragma mark - Manage
