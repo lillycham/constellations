@@ -13,8 +13,9 @@ extern NSString * const WindowKeyLayout;  // optional: x, y, w, h as fractions o
 // Looks up the private function that maps an AX window to a CGWindowID.
 BOOL WindowsAvailable(void);
 
-// The focused window of the process, as a new record. Nil if it has none.
-NSDictionary *WindowFocusedRecord(pid_t pid);
+// The focused window of the process, as a new record. Nil if it has none, and
+// then `failure` (if given) says which step failed.
+NSDictionary *WindowFocusedRecord(pid_t pid, NSString **failure);
 
 // Is the record's process still the one that owned the window when it was saved?
 BOOL WindowIsSameProcess(NSDictionary *record);

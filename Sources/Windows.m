@@ -2,6 +2,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <dlfcn.h>
 #import <math.h>
+#import <sys/sysctl.h>
 
 NSString * const WindowKeyID = @"id";
 NSString * const WindowKeyPID = @"pid";
@@ -84,37 +85,65 @@ static BOOL ReadFrame(AXUIElementRef window, CGPoint *origin, CGSize *size) {
 
 #pragma mark - Records
 
+// When the process started. Prefers launchDate, which older saved records hold.
+// Apps started by launchd, such as Finder, have none, so the kernel's start
+// time stands in. A given process always takes the same branch.
+static NSDate *ProcessStartDate(NSRunningApplication *app) {
+  if (app.launchDate) return app.launchDate;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, app.processIdentifier};
+  struct kinfo_proc info;
+  size_t size = sizeof(info);
+  if (sysctl(mib, 4, &info, &size, NULL, 0) != 0 || size == 0) return nil;
+  struct timeval started = info.kp_proc.p_starttime;
+  return [NSDate dateWithTimeIntervalSince1970:started.tv_sec + started.tv_usec / 1e6];
+}
+
 static NSDictionary *MakeRecord(NSRunningApplication *app, CGWindowID windowID, NSString *title) {
   return @{
     WindowKeyID: @(windowID),
     WindowKeyPID: @(app.processIdentifier),
     WindowKeyApp: app.localizedName ?: @"Unknown",
     WindowKeyBundle: app.bundleIdentifier ?: @"",
-    WindowKeyLaunch: @(app.launchDate.timeIntervalSince1970),
+    WindowKeyLaunch: @(ProcessStartDate(app).timeIntervalSince1970),
     WindowKeyTitle: title ?: @"",
   };
 }
 
-NSDictionary *WindowFocusedRecord(pid_t pid) {
-  if (pid <= 0) return nil;
+NSDictionary *WindowFocusedRecord(pid_t pid, NSString **failure) {
+  NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+  NSString *appName = owner.localizedName ?: @"unknown app";
+  if (pid <= 0 || !owner) {
+    if (failure) *failure = [NSString stringWithFormat:@"No app to look at (pid %d).", pid];
+    return nil;
+  }
+
   AXUIElementRef app = AXUIElementCreateApplication(pid);
   CFTypeRef focused = NULL;
   AXError error = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &focused);
   CFRelease(app);
-  if (error != kAXErrorSuccess || !focused) return nil;
+  if (error != kAXErrorSuccess || !focused) {
+    if (failure) *failure = [NSString stringWithFormat:@"%@ (pid %d) gave no focused window (AX error %d).", appName, pid, (int)error];
+    return nil;
+  }
 
   CGWindowID windowID = WindowIDOfElement((AXUIElementRef)focused);
   NSString *title = AXTitleOfElement((AXUIElementRef)focused);
   CFRelease(focused);
 
-  NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-  if (!windowID || !owner.launchDate) return nil;
+  if (!windowID) {
+    if (failure) *failure = [NSString stringWithFormat:@"%@ (pid %d) has a focused window, but its window ID could not be read.", appName, pid];
+    return nil;
+  }
+  if (!ProcessStartDate(owner)) {
+    if (failure) *failure = [NSString stringWithFormat:@"%@ (pid %d): could not read the process start time.", appName, pid];
+    return nil;
+  }
   return MakeRecord(owner, windowID, title);
 }
 
 BOOL WindowIsSameProcess(NSDictionary *record) {
   NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:[record[WindowKeyPID] intValue]];
-  NSDate *launch = app.launchDate;
+  NSDate *launch = app ? ProcessStartDate(app) : nil;
   if (!app || !launch || !record[WindowKeyLaunch]) return NO;
   BOOL sameLaunch = fabs(launch.timeIntervalSince1970 - [record[WindowKeyLaunch] doubleValue]) <= 0.001;
   BOOL sameBundle = [app.bundleIdentifier ?: @"" isEqualToString:record[WindowKeyBundle] ?: @""];
@@ -153,7 +182,7 @@ NSDictionary *WindowUniqueReplacement(NSDictionary *record, NSArray *members) {
 
   NSMutableArray *candidates = [NSMutableArray array];
   for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:bundle]) {
-    if (!app.launchDate) continue;
+    if (!ProcessStartDate(app)) continue;
     for (id element in AXWindowsOfProcess(app.processIdentifier)) {
       AXUIElementRef window = (__bridge AXUIElementRef)element;
       if (![AXTitleOfElement(window) isEqualToString:title]) continue;

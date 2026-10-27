@@ -53,9 +53,10 @@ void ActionAddFocusedWindow(void) {
 
   NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
   pid_t pid = front.processIdentifier == getpid() ? lastExternalPID : front.processIdentifier;
-  NSDictionary *window = WindowFocusedRecord(pid);
+  NSString *failure = nil;
+  NSDictionary *window = WindowFocusedRecord(pid, &failure);
   if (!window) {
-    ActionsShowAlert(@"No focused window", @"Focus a normal app window, then use the shortcut again.");
+    ActionsShowAlert(@"No focused window", [NSString stringWithFormat:@"Focus a normal app window, then use the shortcut again.\n\n%@", failure]);
     return;
   }
 
@@ -146,6 +147,16 @@ static void ReportSummon(NSString *groupName, NSUInteger moved, NSArray<NSString
   ActionsShowAlert(@"Some windows need attention", message);
 }
 
+// Brings every window to the front, so none stays hidden behind windows that
+// were already on this Space. The last window added ends up focused, not the
+// last one used. Each app needs a moment to take focus before the next one.
+static void RaiseAll(NSArray<NSDictionary *> *records) {
+  for (NSDictionary *record in records) {
+    WindowRaise(record);
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
+  }
+}
+
 void ActionSummonGroup(void) {
   GroupStore *store = GroupStore.shared;
   if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Focus a window and press Control-Option-Command-G to add it."); return; }
@@ -164,8 +175,7 @@ void ActionSummonGroup(void) {
   NSArray *windowInfo = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
   CGDirectDisplayID display = ActiveDisplay();
   NSMutableArray<NSString *> *problems = [NSMutableArray array];
-  NSUInteger moved = 0;
-  NSDictionary *last = nil;
+  NSMutableArray<NSDictionary *> *arrived = [NSMutableArray array];
 
   for (NSUInteger index = 0; index < members.count; index++) {
     NSDictionary *record = members[index];
@@ -186,17 +196,15 @@ void ActionSummonGroup(void) {
       continue;
     }
 
-    moved++;
-    last = record;
+    [arrived addObject:record];
     NSString *layoutProblem = WindowApplyLayout(record, display);
     if (layoutProblem) {
       [problems addObject:[NSString stringWithFormat:@"%@: moved here, but %@", WindowDescription(record), layoutProblem]];
     }
   }
 
-  // It focuses the last window added to the group, not the last one used.
-  if (last) WindowRaise(last);
-  ReportSummon(name, moved, problems);
+  RaiseAll(arrived);
+  ReportSummon(name, arrived.count, problems);
 }
 
 #pragma mark - Manage
