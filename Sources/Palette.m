@@ -9,6 +9,24 @@ static const CGFloat PaletteWidth = 520, PaletteHeight = 318;
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
+// A table cell that draws its text in the vertical middle of the row, inset from the left.
+@interface CenteredTextFieldCell : NSTextFieldCell
+@end
+
+@implementation CenteredTextFieldCell
+- (NSRect)centredRectForBounds:(NSRect)bounds {
+  NSRect rect = NSInsetRect(bounds, 10, 0);
+  CGFloat height = [self cellSizeForBounds:rect].height;
+  rect.origin.y += (rect.size.height - height) / 2;
+  rect.size.height = height;
+  return rect;
+}
+- (NSRect)titleRectForBounds:(NSRect)bounds { return [self centredRectForBounds:bounds]; }
+- (void)drawInteriorWithFrame:(NSRect)frame inView:(NSView *)view {
+  [super drawInteriorWithFrame:[self centredRectForBounds:frame] inView:view];
+}
+@end
+
 @interface GroupPalette ()
 @property (readwrite) NSTextField *search;
 @property (readwrite) NSTableView *table;
@@ -61,12 +79,22 @@ static const CGFloat PaletteWidth = 520, PaletteHeight = 318;
   content.material = NSVisualEffectMaterialHUDWindow;
   content.blendingMode = NSVisualEffectBlendingModeBehindWindow;
   content.state = NSVisualEffectStateActive;
-  content.wantsLayer = YES;
-  content.layer.cornerRadius = 16;
-  content.layer.masksToBounds = YES;
-  content.layer.borderWidth = 0.5;
-  content.layer.borderColor = [NSColor.separatorColor colorWithAlphaComponent:0.75].CGColor;
+  // A mask image, not layer.cornerRadius: the window shadow follows the mask,
+  // so no square outline shows at the corners.
+  content.maskImage = [self roundedMaskWithRadius:16];
   return content;
+}
+
+- (NSImage *)roundedMaskWithRadius:(CGFloat)radius {
+  CGFloat edge = radius * 2 + 1;
+  NSImage *mask = [NSImage imageWithSize:NSMakeSize(edge, edge) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+    [NSColor.blackColor set];
+    [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] fill];
+    return YES;
+  }];
+  mask.capInsets = NSEdgeInsetsMake(radius, radius, radius, radius);
+  mask.resizingMode = NSImageResizingModeStretch;
+  return mask;
 }
 
 - (NSView *)makeSearchIcon {
@@ -78,7 +106,9 @@ static const CGFloat PaletteWidth = 520, PaletteHeight = 318;
 
 - (NSView *)makeSearchField {
   NSString *placeholder = self.adding ? @"Search groups or type a new name…" : @"Search groups…";
-  NSDictionary *attributes = @{NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.55]};
+  NSFont *font = [NSFont systemFontOfSize:22];
+  // The placeholder needs its own font, or it shrinks to the default size once the field is focused.
+  NSDictionary *attributes = @{NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.55], NSFontAttributeName: font};
 
   NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(54, 262, 444, 34)];
   field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:placeholder attributes:attributes];
@@ -86,7 +116,9 @@ static const CGFloat PaletteWidth = 520, PaletteHeight = 318;
   field.bezeled = NO;
   field.bordered = NO;
   field.drawsBackground = NO;
-  field.font = [NSFont systemFontOfSize:22];
+  field.focusRingType = NSFocusRingTypeNone;
+  field.usesSingleLineMode = YES;
+  field.font = font;
   field.textColor = NSColor.whiteColor;
   self.search = field;
   return field;
@@ -107,9 +139,15 @@ static const CGFloat PaletteWidth = 520, PaletteHeight = 318;
 
   NSTableView *table = [[NSTableView alloc] initWithFrame:scroll.bounds];
   NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"group"];
+  CenteredTextFieldCell *cell = [CenteredTextFieldCell new];
+  cell.font = [NSFont systemFontOfSize:15];
+  cell.textColor = NSColor.whiteColor;
+  cell.lineBreakMode = NSLineBreakByTruncatingTail;
+  column.dataCell = cell;
   column.width = 490;
   [table addTableColumn:column];
   table.headerView = nil;
+  table.focusRingType = NSFocusRingTypeNone;
   table.backgroundColor = NSColor.clearColor;
   table.delegate = self;
   table.dataSource = self;
@@ -230,6 +268,7 @@ NSString *PickGroup(GroupStore *store, BOOL adding, NSString *suggestion) {
   [palette.window center];
   [palette.window makeKeyAndOrderFront:nil];
   [palette.window makeFirstResponder:palette.search];
+  [palette.window invalidateShadow];
   [NSApp runModalForWindow:palette.window];
   [palette.window orderOut:nil];
   return palette.choice;
