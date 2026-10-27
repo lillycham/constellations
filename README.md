@@ -1,0 +1,34 @@
+# Constellations
+
+An experiment in grouping individual macOS windows and bringing them to the current Space. The first intended interface is a keyboard-driven picker. A spatial view can come later.
+
+## Prototype
+
+Run `sh build.sh`, then open `build/Constellations.app`. It appears as ✦ in the menu bar. Focus an app window and press Control-Option-Command-G to add it to a named group. Press Control-Option-Command-P to choose a group to summon. Both actions are also available from the menu bar. Quit from the menu.
+
+Both actions use a palette that filters names as you type. Use Up and Down to select, Return to confirm, and Escape to cancel. The most recently summoned group appears first. The add palette suggests a name from the window title or app name; type another name or select an existing group. A short message in the menu bar confirms the add.
+
+The palette is a non-activating, translucent panel. It closes when Escape is pressed or it loses key focus. Its fade respects Reduce Motion.
+
+The app requests Accessibility permission on first use. Grant it in System Settings and try again. Groups and recent order are saved across app restarts. Original live windows are identified by process ID, process start time, bundle ID and window ID.
+
+Use **Manage groups…** from the menu to inspect members, remove a window, rename a group or delete it. Missing members are marked. On summon, if a saved window is missing, the app looks for accessible windows with the same nonempty app bundle ID and exact saved title. It offers a replacement only when there is one candidate, and asks before reconnecting it. A changed title, duplicate or inaccessible window will remain missing. It never opens an app or document. Entries made by older builds may lack a saved title; remove and add those windows again to enable reconnection.
+
+Press Control-Option-Command-L or choose **Update saved layout** from the menu and select a group to capture its positions and sizes. If any member cannot be read, the previous layout is kept. On summon, the layout is applied relative to the target display. Windows without a saved layout are left as they are. Windows on another Space may not be available to the Accessibility API for layout capture; summon them first if needed. Some apps may reject resizing or movement.
+
+It tries to focus the last window added, not the last one used. Closed windows are reported. Moves are verified individually. The palette has automated ordering, filtering and arrow-navigation checks. Group editing, reconnection, persistence and layout have not yet been verified end-to-end. It does not reopen closed windows or implement a visual constellation.
+
+## SkyLight probe
+
+`probe.m` opens a disposable window in a separate process, moves it to another normal Space on the same display with `SLSBridgedMoveWindowsToManagedSpaceOperation`, checks membership, and moves it back. It closes the test window when finished. It needs two normal Spaces on one display. It uses private APIs and is exploratory code, not a window manager.
+
+On 2026-10-27, the probe succeeded on macOS 15.6 (24G84): both cross-process move and return were verified by `SLSCopySpacesForWindows`. The test did not establish SIP status, cross-display behaviour, focus behaviour, or compatibility with other applications and OS versions.
+
+Build with a Nix-provided clang and macOS frameworks:
+
+```sh
+nix shell nixpkgs#clang -c clang -fobjc-arc -framework AppKit -framework Foundation -framework CoreGraphics probe.m -o probe
+./probe
+```
+
+The probe uses `performWithWMBridgeDelegate` as described in the [SkyLight bridge headers](https://gist.github.com/stephancasas-openai/1b31a8d76c6a103e4676ac196e06e9d8). The operation is asynchronous; success is determined from observed membership, not its return value.
