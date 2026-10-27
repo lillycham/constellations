@@ -47,10 +47,11 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
   void (^item)(NSString *, SEL) = ^(NSString *title, SEL action) {
     [menu addItemWithTitle:title action:action keyEquivalent:@""].target = self;
   };
-  item(@"Add focused window  ⌃⌥⌘G", @selector(add:));
-  item(@"Summon group  ⌃⌥⌘P", @selector(summon:));
-  item(@"Update saved layout  ⌃⌥⌘L", @selector(updateLayout:));
-  item(@"Manage groups…", @selector(manage:));
+  // The same names as the palette headers.
+  item(@"Add to constellation  ⌃⌥⌘G", @selector(add:));
+  item(@"Recall constellation  ⌃⌥⌘P", @selector(summon:));
+  item(@"Update layout  ⌃⌥⌘L", @selector(updateLayout:));
+  item(@"Manage constellations…", @selector(manage:));
   [menu addItem:NSMenuItem.separatorItem];
   NSMenuItem *experimental = [menu addItemWithTitle:@"Experimental order-aware raise" action:@selector(toggleOrderAware:) keyEquivalent:@""];
   experimental.target = self;

@@ -1,35 +1,35 @@
 # Constellations
 
-An experiment in grouping individual macOS windows and bringing them to the current Space. The first intended interface is a keyboard-driven picker. A spatial view can come later.
+An experiment in grouping individual macOS windows into constellations and bringing them to the current Space. The first intended interface is a keyboard-driven picker. A spatial view can come later.
 
 ## Prototype
 
-Run `sh build.sh`, then open `build/Constellations.app`. It appears as ✦ in the menu bar. Focus an app window and press Control-Option-Command-G to add it to a named group. Press Control-Option-Command-P to choose a group to summon. Both actions are also available from the menu bar. Quit from the menu.
+Run `sh build.sh`, then open `build/Constellations.app`. It appears as ✦ in the menu bar. Focus an app window and press Control-Option-Command-G to add it to a named constellation. Press Control-Option-Command-P to choose a constellation to recall. Both actions are also available from the menu bar. Quit from the menu.
 
-Both actions use a palette that filters names as you type. Use Up and Down to select, Return to confirm, and Escape to cancel. The most recently summoned group appears first. The add palette suggests a name from the window title or app name; type another name or select an existing group. A short message in the menu bar confirms the add.
+Every action uses a palette that filters names as you type. Use Up and Down to select, Return to confirm, and Escape to cancel. The most recently recalled constellation appears first. The add palette suggests a name from the window title or app name; type another name or select an existing constellation. A short message in the menu bar confirms the add.
 
-The palette is a non-activating, translucent panel. It closes when Escape is pressed or it loses key focus. Its fade respects Reduce Motion.
+The palette header names the action and shows its hotkey, so it is clear which action opened it: add, recall, update layout or manage. The palette is a non-activating, translucent panel. It closes when Escape is pressed or it loses key focus. Its fade respects Reduce Motion.
 
-The app requests Accessibility permission on first use. Grant it in System Settings and try again. Groups and recent order are saved across app restarts. Original live windows are identified by process ID, process start time, bundle ID and window ID.
+The app requests Accessibility permission on first use. Grant it in System Settings and try again. Constellations and recent order are saved across app restarts. Original live windows are identified by process ID, process start time, bundle ID and window ID.
 
-The **Experimental order-aware raise** menu setting is off by default. When enabled, the app waits for each group window to be focused and clear of overlapping normal windows, then verifies the group. If a request or check fails, it retries with the original fixed-delay method and reports a failure if the final check does not pass. Normal-window overlap is a conservative approximation; floating windows and unusual window shapes are not fully modelled.
+The **Experimental order-aware raise** menu setting is off by default. When enabled, the app waits for each window of the constellation to be focused and clear of overlapping normal windows, then verifies the constellation. If a request or check fails, it retries with the original fixed-delay method and reports a failure if the final check does not pass. Normal-window overlap is a conservative approximation; floating windows and unusual window shapes are not fully modelled.
 
 For diagnostics, set the `OrderDiagnostics` user default to true. The system log then includes window IDs, blockers, errors and elapsed times. The polling timeout does not guarantee a bound on all AX calls. This experimental option still needs wider testing with different apps and Spaces.
 
-Use **Manage groups…** from the menu to inspect members, remove a window, rename a group or delete it. Missing members are marked. On summon, if a saved window is missing, the app looks for accessible windows with the same nonempty app bundle ID and exact saved title. It offers a replacement only when there is one candidate, and asks before reconnecting it. A changed title, duplicate or inaccessible window will remain missing. It never opens an app or document. Entries made by older builds may lack a saved title; remove and add those windows again to enable reconnection.
+Use **Manage constellations…** from the menu to inspect members, remove a window, rename a constellation or delete it. Missing members are marked. On recall, if a saved window is missing, the app looks for accessible windows with the same nonempty app bundle ID and exact saved title. It offers a replacement only when there is one candidate, and asks before reconnecting it. A changed title, duplicate or inaccessible window will remain missing. It never opens an app or document. Entries made by older builds may lack a saved title; remove and add those windows again to enable reconnection.
 
-Press Control-Option-Command-L or choose **Update saved layout** from the menu and select a group to capture its positions and sizes. If any member cannot be read, the previous layout is kept. On summon, the layout is applied relative to the target display. Windows without a saved layout are left as they are. Windows on another Space may not be available to the Accessibility API for layout capture; summon them first if needed. Some apps may reject resizing or movement.
+Press Control-Option-Command-L or choose **Update layout** from the menu and select a constellation to capture its positions and sizes. If any member cannot be read, the previous layout is kept. On recall, the layout is applied relative to the target display. Windows without a saved layout are left as they are. Windows on another Space may not be available to the Accessibility API for layout capture; recall them first if needed. Some apps may reject resizing or movement.
 
-It tries to focus the last window added, not the last one used. Closed windows are reported. Moves are verified individually. The palette has automated ordering, filtering and arrow-navigation checks. Group editing, reconnection, persistence and layout have not yet been verified end-to-end. It does not reopen closed windows or implement a visual constellation.
+It tries to focus the last window added, not the last one used. Closed windows are reported. Moves are verified individually. The palette has automated ordering, filtering and arrow-navigation checks. Constellation editing, reconnection, persistence and layout have not yet been verified end-to-end. It does not reopen closed windows or implement a spatial view.
 
-When some windows cannot be summoned or laid out, the alert lists each window with the reason. After a move the app waits up to one second for the Accessibility API to list the window before it applies the layout.
+When some windows cannot be recalled or laid out, the alert lists each window with the reason. After a move the app waits up to one second for the Accessibility API to list the window before it applies the layout.
 
 ## Source layout
 
 - `Sources/main.m`: menu bar app, hotkeys and the `--test-palette`, `--test-panel` and `--render-palette` self-tests.
-- `Sources/Actions.m`: add, summon, update layout and manage groups.
-- `Sources/Palette.m`: the group picker panel.
-- `Sources/GroupStore.m`: saved groups and recent order.
+- `Sources/Actions.m`: add, recall, update layout and manage constellations.
+- `Sources/Palette.m`: the constellation picker panel. (The code still says "group"; saved data keeps that name.)
+- `Sources/GroupStore.m`: saved constellations and recent order.
 - `Sources/Windows.m`: window records, reconnection and layout through the Accessibility API.
 - `Sources/Spaces.m`: private SkyLight calls to read and move Spaces.
 

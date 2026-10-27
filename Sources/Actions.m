@@ -48,7 +48,7 @@ static NSString *SuggestGroupName(NSDictionary *window) {
     if ([title hasSuffix:suffix]) title = [title substringToIndex:title.length - suffix.length];
     if (title.length && title.length <= 40) return title;
   }
-  return app.length ? app : @"New group";
+  return app.length ? app : @"New constellation";
 }
 
 void ActionAddFocusedWindow(void) {
@@ -96,7 +96,7 @@ void ActionUpdateLayout(void) {
   if (summonInProgress) return;
   if (!RequireAccessibility(@"Allow Constellations to control windows in System Settings.")) return;
   GroupStore *store = GroupStore.shared;
-  if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Add a window to a group first."); return; }
+  if (!store.groups.count) { ActionsShowAlert(@"No constellations yet", @"Add a window to a constellation first."); return; }
 
   NSString *name = PickGroup(store, PaletteModeUpdateLayout, nil);
   if (!name) return;
@@ -113,7 +113,7 @@ void ActionUpdateLayout(void) {
 
   if (unreadable.count) {
     NSString *list = [@"• " stringByAppendingString:[unreadable componentsJoinedByString:@"\n• "]];
-    ActionsShowAlert(@"Layout not updated", [NSString stringWithFormat:@"Could not read these windows, so the previous layout was kept. Windows on another Space can be unreadable: summon the group first.\n\n%@", list]);
+    ActionsShowAlert(@"Layout not updated", [NSString stringWithFormat:@"Could not read these windows, so the previous layout was kept. Windows on another Space can be unreadable: recall the constellation first.\n\n%@", list]);
     return;
   }
   store.groups[name] = updated;
@@ -126,7 +126,7 @@ void ActionUpdateLayout(void) {
 static BOOL ConfirmReconnect(NSDictionary *missing) {
   NSAlert *confirm = [NSAlert new];
   confirm.messageText = @"Reconnect this window?";
-  confirm.informativeText = [NSString stringWithFormat:@"Found one accessible window titled “%@” in %@. Use it for this group?", missing[WindowKeyTitle], missing[WindowKeyApp]];
+  confirm.informativeText = [NSString stringWithFormat:@"Found one accessible window titled “%@” in %@. Use it for this constellation?", missing[WindowKeyTitle], missing[WindowKeyApp]];
   [confirm addButtonWithTitle:@"Reconnect"];
   [confirm addButtonWithTitle:@"Skip"];
   [NSApp activateIgnoringOtherApps:YES];
@@ -204,7 +204,7 @@ static void RaiseAllOrderAware(NSArray<NSDictionary *> *records, NSMutableArray<
     if (OrderDiagnosticsEnabled()) NSLog(@"Order-aware raise: using fixed-delay fallback");
     RaiseAll(records);
     if (!WaitForOrder(ids, group, records.lastObject, 0.25)) {
-      [problems addObject:@"Could not confirm that all group windows are visible in front."];
+      [problems addObject:@"Could not confirm that all windows of the constellation are visible in front."];
     }
   }
 }
@@ -215,12 +215,12 @@ void ActionSummonGroup(void) {
   summonInProgress = YES;
   @try {
   GroupStore *store = GroupStore.shared;
-  if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Focus a window and press Control-Option-Command-G to add it."); return; }
+  if (!store.groups.count) { ActionsShowAlert(@"No constellations yet", @"Focus a window and press Control-Option-Command-G to add it."); return; }
 
   NSString *name = PickGroup(store, PaletteModeRecall, nil);
   if (!name) return;
   NSMutableArray *members = [store.groups[name] mutableCopy];
-  if (!members) { ActionsShowAlert(@"Group not found", @"Enter the exact group name."); return; }
+  if (!members) { ActionsShowAlert(@"Constellation not found", @"Enter the exact constellation name."); return; }
 
   [store markRecent:name];
   [store save];
@@ -297,7 +297,7 @@ static NSPopUpButton *MemberPopup(NSArray *members) {
 // (an alert explains the unusable case).
 static NSString *PromptRename(GroupStore *store, NSString *current) {
   NSAlert *rename = [NSAlert new];
-  rename.messageText = @"Rename group";
+  rename.messageText = @"Rename constellation";
   NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
   field.stringValue = current;
   rename.accessoryView = field;
@@ -317,7 +317,7 @@ static NSString *PromptRename(GroupStore *store, NSString *current) {
 static BOOL ConfirmDelete(NSString *name) {
   NSAlert *confirm = [NSAlert new];
   confirm.messageText = [NSString stringWithFormat:@"Delete %@?", name];
-  confirm.informativeText = @"This removes the group and its saved layout.";
+  confirm.informativeText = @"This removes the constellation and its saved layout.";
   [confirm addButtonWithTitle:@"Delete"];
   [confirm addButtonWithTitle:@"Cancel"];
   return [confirm runModal] == NSAlertFirstButtonReturn;
@@ -326,7 +326,7 @@ static BOOL ConfirmDelete(NSString *name) {
 void ActionManageGroups(void) {
   if (summonInProgress) return;
   GroupStore *store = GroupStore.shared;
-  if (!store.groups.count) { ActionsShowAlert(@"No groups yet", @"Add a window to a group first."); return; }
+  if (!store.groups.count) { ActionsShowAlert(@"No constellations yet", @"Add a window to a constellation first."); return; }
 
   NSString *name = PickGroup(store, PaletteModeManage, nil);
   if (!name) return;
@@ -340,7 +340,7 @@ void ActionManageGroups(void) {
     [alert addButtonWithTitle:@"Done"];
     [alert addButtonWithTitle:@"Remove window"];
     [alert addButtonWithTitle:@"Rename"];
-    [alert addButtonWithTitle:@"Delete group"];
+    [alert addButtonWithTitle:@"Delete constellation"];
     [NSApp activateIgnoringOtherApps:YES];
 
     switch ((ManageButton)[alert runModal]) {
