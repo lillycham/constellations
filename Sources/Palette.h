@@ -1,13 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "GroupStore.h"
-
-// Which action opened the palette. The header shows it, so it is clear at a glance.
-typedef NS_ENUM(NSInteger, PaletteMode) {
-  PaletteModeAdd,           // add the focused window; a new name can be created
-  PaletteModeRecall,        // summon a constellation
-  PaletteModeUpdateLayout,  // save the current layout of a constellation
-  PaletteModeManage,        // inspect, rename or delete a constellation
-};
+#import "PaletteMode.h"
 
 // The type-to-filter group picker: a floating, translucent, non-activating panel.
 @interface GroupPalette : NSWindowController <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSWindowDelegate>

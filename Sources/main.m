@@ -3,27 +3,11 @@
 #import "Actions.h"
 #import "GroupStore.h"
 #import "Palette.h"
+#import "Shortcuts.h"
 #import "Spaces.h"
 #import "Windows.h"
 
 #pragma mark - App
-
-typedef NS_ENUM(UInt32, HotkeyID) {
-  HotkeyAdd = 1,
-  HotkeySummon,
-  HotkeyUpdateLayout,
-};
-
-static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *context) {
-  EventHotKeyID key;
-  if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof(key), NULL, &key) != noErr) return noErr;
-  switch ((HotkeyID)key.id) {
-    case HotkeyAdd: ActionAddFocusedWindow(); break;
-    case HotkeySummon: ActionSummonGroup(); break;
-    case HotkeyUpdateLayout: ActionUpdateLayout(); break;
-  }
-  return noErr;
-}
 
 @interface Delegate : NSObject <NSApplicationDelegate>
 @property NSStatusItem *status;
@@ -47,11 +31,16 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
   void (^item)(NSString *, SEL) = ^(NSString *title, SEL action) {
     [menu addItemWithTitle:title action:action keyEquivalent:@""].target = self;
   };
-  // The same names as the palette headers.
-  item(@"Add to constellation  ⌃⌥⌘G", @selector(add:));
-  item(@"Recall constellation  ⌃⌥⌘P", @selector(summon:));
-  item(@"Update layout  ⌃⌥⌘L", @selector(updateLayout:));
-  item(@"Manage constellations…", @selector(manage:));
+  // The same names as the palette headers, each with its current shortcut.
+  void (^action)(PaletteMode, SEL) = ^(PaletteMode mode, SEL selector) {
+    NSString *name = mode == PaletteModeManage ? [PaletteModeName(mode) stringByAppendingString:@"…"] : PaletteModeName(mode);
+    NSString *shortcut = [Shortcuts.shared bindingForMode:mode].display;
+    item(shortcut ? [NSString stringWithFormat:@"%@  %@", name, shortcut] : name, selector);
+  };
+  action(PaletteModeAdd, @selector(add:));
+  action(PaletteModeRecall, @selector(summon:));
+  action(PaletteModeUpdateLayout, @selector(updateLayout:));
+  action(PaletteModeManage, @selector(manage:));
   [menu addItem:NSMenuItem.separatorItem];
   NSMenuItem *experimental = [menu addItemWithTitle:@"Experimental order-aware raise" action:@selector(toggleOrderAware:) keyEquivalent:@""];
   experimental.target = self;
@@ -76,25 +65,6 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
   ActionsNoteExternalApp(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier);
 }
 
-// Returns whether all three shortcuts were registered.
-- (BOOL)registerHotkeys {
-  EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
-  InstallApplicationEventHandler(&HandleHotkey, 1, &spec, NULL, NULL);
-
-  UInt32 modifiers = controlKey | optionKey | cmdKey;
-  struct { UInt32 code; HotkeyID identifier; } keys[] = {
-    {kVK_ANSI_G, HotkeyAdd}, {kVK_ANSI_P, HotkeySummon}, {kVK_ANSI_L, HotkeyUpdateLayout},
-  };
-  BOOL allRegistered = YES;
-  for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-    EventHotKeyRef ref = NULL;
-    EventHotKeyID identifier = {'Cnst', keys[i].identifier};
-    OSStatus result = RegisterEventHotKey(keys[i].code, modifiers, identifier, GetApplicationEventTarget(), 0, &ref);
-    if (result != noErr) allRegistered = NO;
-  }
-  return allRegistered;
-}
-
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
   [GroupStore.shared load];
   [self trackExternalApps];
@@ -104,8 +74,14 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
   self.status.menu = [self makeMenu];
   ActionsShowConfirmation = ^(NSString *message) { [self showConfirmation:message]; };
 
-  if (![self registerHotkeys]) {
-    ActionsShowAlert(@"Shortcut unavailable", @"A shortcut could not be registered. Use the menu bar icon instead.");
+  // A changed shortcut shows in the menu.
+  [NSNotificationCenter.defaultCenter addObserverForName:ShortcutsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+    self.status.menu = [self makeMenu];
+  }];
+
+  if (![Shortcuts.shared registerAll]) {
+    NSString *names = [[Shortcuts.shared namesOfShortcutsInUse] componentsJoinedByString:@", "];
+    ActionsShowAlert(@"Shortcut unavailable", [NSString stringWithFormat:@"macOS or another app already uses the shortcut for: %@. Use the menu bar icon instead.", names]);
   }
 }
 
@@ -219,12 +195,55 @@ static int TestPalette(void) {
   return 0;
 }
 
+static ShortcutBinding *Binding(UInt32 keyCode, UInt32 modifiers, NSString *label) {
+  return [[ShortcutBinding alloc] initWithKeyCode:keyCode modifiers:modifiers keyLabel:label];
+}
+
+// Uses a throwaway defaults suite, so it never reads or changes the saved shortcuts.
+static int TestShortcuts(void) {
+  NSString *suite = @"local.constellations.test.shortcuts";
+  NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+  [defaults removePersistentDomainForName:suite];
+  UInt32 all = controlKey | optionKey | cmdKey;
+
+  Shortcuts *shortcuts = [[Shortcuts alloc] initWithDefaults:defaults];
+  if (![[shortcuts bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"]) return 20;
+  if ([shortcuts bindingForMode:PaletteModeManage]) return 21;
+
+  if (![shortcuts problemWithBinding:Binding(kVK_ANSI_M, 0, @"M") forMode:PaletteModeManage]) return 22;
+  if (![shortcuts problemWithBinding:Binding(kVK_ANSI_M, shiftKey, @"M") forMode:PaletteModeManage]) return 23;
+  ShortcutBinding *taken = Binding(kVK_ANSI_P, all, @"P");
+  if (![shortcuts problemWithBinding:taken forMode:PaletteModeAdd]) return 24;
+  if ([shortcuts problemWithBinding:taken forMode:PaletteModeRecall]) return 25;  // an action may keep its own shortcut
+
+  if ([shortcuts setBinding:Binding(kVK_ANSI_M, all, @"M") forMode:PaletteModeManage]) return 26;
+  Shortcuts *reloaded = [[Shortcuts alloc] initWithDefaults:defaults];
+  if (![[reloaded bindingForMode:PaletteModeManage].display isEqualToString:@"⌃⌥⌘M"]) return 27;
+
+  [reloaded setBinding:nil forMode:PaletteModeAdd];
+  Shortcuts *cleared = [[Shortcuts alloc] initWithDefaults:defaults];
+  if ([cleared bindingForMode:PaletteModeAdd]) return 28;  // a cleared shortcut does not come back as its default
+
+  [cleared resetToDefaults];
+  if (![[cleared bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"] || [cleared bindingForMode:PaletteModeManage]) return 29;
+
+  if (![ShortcutKeyLabel(kVK_Space, @" ") isEqualToString:@"Space"]) return 30;
+  if (![ShortcutKeyLabel(kVK_ANSI_G, @"g") isEqualToString:@"G"]) return 31;
+  if (![ShortcutKeyLabel(kVK_F5, nil) isEqualToString:@"F5"]) return 32;
+  if (![Binding(kVK_ANSI_G, all | shiftKey, @"G").display isEqualToString:@"⌃⌥⇧⌘G"]) return 33;
+
+  [defaults removePersistentDomainForName:suite];
+  puts("Shortcut validation, saving and labels passed.");
+  return 0;
+}
+
 #pragma mark - Entry point
 
 int main(int argc, const char **argv) {
   @autoreleasepool {
     if (argc == 2 && strcmp(argv[1], "--test-panel") == 0) return TestPanel();
     if (argc == 2 && strcmp(argv[1], "--test-palette") == 0) return TestPalette();
+    if (argc == 2 && strcmp(argv[1], "--test-shortcuts") == 0) return TestShortcuts();
     // --render-palette <png> [add|layout|manage] [focus]; recall is the default mode
     if (argc >= 3 && strcmp(argv[1], "--render-palette") == 0) {
       PaletteMode mode = PaletteModeRecall;

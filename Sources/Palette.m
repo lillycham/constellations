@@ -1,36 +1,8 @@
 #import "Palette.h"
+#import "Shortcuts.h"
 
 static const CGFloat PaletteWidth = 520, PaletteHeight = 362, HeaderHeight = 48;
 static const CGFloat RowIconInset = 27;
-
-// What the header shows for each mode. A nil hotkey shows none, and a nil
-// symbol means the ✦.
-static NSString *ModeTitle(PaletteMode mode) {
-  switch (mode) {
-    case PaletteModeAdd: return @"ADD TO CONSTELLATION";
-    case PaletteModeRecall: return @"RECALL CONSTELLATION";
-    case PaletteModeUpdateLayout: return @"UPDATE LAYOUT";
-    case PaletteModeManage: return @"MANAGE CONSTELLATIONS";
-  }
-}
-
-static NSString *ModeHotkey(PaletteMode mode) {
-  switch (mode) {
-    case PaletteModeAdd: return @"⌃⌥⌘G";
-    case PaletteModeRecall: return @"⌃⌥⌘P";
-    case PaletteModeUpdateLayout: return @"⌃⌥⌘L";
-    case PaletteModeManage: return nil;
-  }
-}
-
-static NSString *ModeSymbol(PaletteMode mode) {
-  switch (mode) {
-    case PaletteModeAdd: return @"plus.circle";
-    case PaletteModeRecall: return nil;
-    case PaletteModeUpdateLayout: return @"rectangle.3.group";
-    case PaletteModeManage: return @"slider.horizontal.3";
-  }
-}
 
 // The ✦ from the menu bar, as an image: the icon for a constellation.
 static NSImage *StarIcon(CGFloat fontSize, CGFloat edge, NSColor *colour) {
@@ -49,6 +21,24 @@ static NSImage *Symbol(NSString *name, CGFloat size, NSColor *colour) {
   NSImageSymbolConfiguration *sizing = [NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular];
   NSImageSymbolConfiguration *tint = [NSImageSymbolConfiguration configurationWithPaletteColors:@[colour]];
   return [image imageWithSymbolConfiguration:[sizing configurationByApplyingConfiguration:tint]];
+}
+
+NSString *PaletteModeName(PaletteMode mode) {
+  switch (mode) {
+    case PaletteModeAdd: return @"Add to constellation";
+    case PaletteModeRecall: return @"Recall constellation";
+    case PaletteModeUpdateLayout: return @"Update layout";
+    case PaletteModeManage: return @"Manage constellations";
+  }
+}
+
+NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
+  switch (mode) {
+    case PaletteModeAdd: return Symbol(@"plus.circle", size, colour);
+    case PaletteModeRecall: return StarIcon(size + 1, size + 4, colour);
+    case PaletteModeUpdateLayout: return Symbol(@"square.grid.3x3.fill", size, colour);
+    case PaletteModeManage: return Symbol(@"list.bullet", size, colour);
+  }
 }
 
 @interface PalettePanel : NSPanel
@@ -118,7 +108,7 @@ static NSImage *Symbol(NSString *name, CGFloat size, NSColor *colour) {
   _constellationIcon = StarIcon(17, 18, iconColour);
   _createIcon = Symbol(@"plus", 15, iconColour);
 
-  panel.title = ModeTitle(mode).capitalizedString;
+  panel.title = PaletteModeName(mode);
   panel.delegate = self;
   panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
   panel.opaque = NO;
@@ -167,13 +157,10 @@ static NSImage *Symbol(NSString *name, CGFloat size, NSColor *colour) {
   NSView *header = [[NSView alloc] initWithFrame:NSMakeRect(0, PaletteHeight - HeaderHeight, PaletteWidth, HeaderHeight)];
 
   NSImageView *icon = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 14, 22, 22)];
-  NSColor *headerColour = [NSColor colorWithWhite:1 alpha:0.7];
-  NSString *symbol = ModeSymbol(self.mode);
-  icon.image = symbol ? [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil] : StarIcon(19, 22, headerColour);
-  icon.contentTintColor = headerColour;
+  icon.image = PaletteModeIcon(self.mode, 18, [NSColor colorWithWhite:1 alpha:0.7]);
   [header addSubview:icon];
 
-  NSString *title = ModeTitle(self.mode);
+  NSString *title = PaletteModeName(self.mode).uppercaseString;
   NSDictionary *titleAttributes = @{NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
                                     NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.7],
                                     NSKernAttributeName: @0.6};
@@ -187,7 +174,7 @@ static NSImage *Symbol(NSString *name, CGFloat size, NSColor *colour) {
   NSDictionary *hotkeyAttributes = @{NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
                                      NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.45],
                                      NSParagraphStyleAttributeName: rightAligned};
-  NSString *hotkey = ModeHotkey(self.mode);
+  NSString *hotkey = [Shortcuts.shared bindingForMode:self.mode].display;
   if (hotkey) {
     NSTextField *hotkeyLabel = [NSTextField labelWithAttributedString:[[NSAttributedString alloc] initWithString:hotkey attributes:hotkeyAttributes]];
     hotkeyLabel.frame = NSMakeRect(PaletteWidth - 30 - 100, 16, 100, 16);
