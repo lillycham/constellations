@@ -90,7 +90,7 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 }
 
 - (void)addFooterTo:(NSView *)content {
-  NSTextField *hint = [NSTextField wrappingLabelWithString:@"Click a shortcut, then press the new keys. Escape cancels and Delete clears it. A shortcut needs ⌃, ⌥ or ⌘."];
+  NSTextField *hint = [NSTextField wrappingLabelWithString:@"Shortcuts require ⌃, ⌥ or ⌘. Escape to cancel, Delete to clear."];
   hint.font = [NSFont systemFontOfSize:11];
   hint.textColor = NSColor.secondaryLabelColor;
   hint.frame = NSMakeRect(SideMargin, 44, WindowWidth - 2 * SideMargin, 30);
@@ -115,7 +115,7 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
     NSString *note = self.problems[key];
     NSColor *colour = NSColor.systemRedColor;
     if (!note && [Shortcuts.shared statusForMode:mode] == ShortcutInUse) note = @"In use by another app";
-    if (!note && recording) { note = @"Press the new shortcut. Escape cancels."; colour = NSColor.secondaryLabelColor; }
+    if (!note && recording) { note = @"Escape to cancel"; colour = NSColor.secondaryLabelColor; }
     NSTextField *noteField = self.notes[key];
     noteField.stringValue = note ?: @"";
     noteField.textColor = colour;
