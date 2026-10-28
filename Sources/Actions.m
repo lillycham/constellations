@@ -253,6 +253,9 @@ static void Summon(void) {
     NSString *layoutProblem = ApplyLayoutWithRecovery(^NSString *{
       return WindowApplyLayout(record, display);
     }, ^{
+      // Activating an app can switch to a Space where it has windows. Only do it while
+      // this window is still on the target Space, so the retry cannot take the user away.
+      if (![SpacesContainingWindow(windowID) containsObject:target]) return;
       NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:[record[WindowKeyPID] intValue]];
       [owner activateWithOptions:0];
     }, &retried);
