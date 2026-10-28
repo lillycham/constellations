@@ -6,7 +6,7 @@ static const CGFloat WindowWidth = 480, RowHeight = 60, TopPadding = 8, FooterHe
 static const CGFloat PillWidth = 140, PillHeight = 24;
 
 // The rows: recall first, as it is the action used most.
-static const PaletteMode RowModes[] = {PaletteModeRecall, PaletteModeAdd, PaletteModeUpdateLayout, PaletteModeManage};
+static const PaletteMode RowModes[] = {PaletteModeRecall, PaletteModeAdd, PaletteModeUpdateLayout, PaletteModeManage, PaletteModeShortcuts};
 static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 
 // Highlights the selected row.

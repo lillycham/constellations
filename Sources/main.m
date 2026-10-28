@@ -35,7 +35,8 @@
   };
   // The same names as the palette headers, each with its current shortcut.
   void (^action)(PaletteMode, SEL) = ^(PaletteMode mode, SEL selector) {
-    NSString *name = mode == PaletteModeManage ? [PaletteModeName(mode) stringByAppendingString:@"…"] : PaletteModeName(mode);
+    BOOL opensMore = mode == PaletteModeManage || mode == PaletteModeShortcuts;
+    NSString *name = opensMore ? [PaletteModeName(mode) stringByAppendingString:@"…"] : PaletteModeName(mode);
     NSString *shortcut = [Shortcuts.shared bindingForMode:mode].display;
     item(shortcut ? [NSString stringWithFormat:@"%@  %@", name, shortcut] : name, selector);
   };
@@ -44,7 +45,7 @@
   action(PaletteModeUpdateLayout, @selector(updateLayout:));
   action(PaletteModeManage, @selector(manage:));
   [menu addItem:NSMenuItem.separatorItem];
-  item(@"Keyboard Shortcuts…", @selector(showShortcuts:));
+  action(PaletteModeShortcuts, @selector(showShortcuts:));
   [menu addItem:NSMenuItem.separatorItem];
   NSMenuItem *experimental = [menu addItemWithTitle:@"Experimental order-aware raise" action:@selector(toggleOrderAware:) keyEquivalent:@""];
   experimental.target = self;
@@ -258,6 +259,13 @@ static int TestShortcuts(void) {
   [cleared resetToDefaults];
   if (![[cleared bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"] || [cleared bindingForMode:PaletteModeManage]) return 29;
 
+  // The shortcut that opens the Keyboard Shortcuts window is optional, like Manage's.
+  if ([cleared bindingForMode:PaletteModeShortcuts]) return 34;
+  if ([cleared setBinding:Binding(kVK_ANSI_K, all, @"K") forMode:PaletteModeShortcuts]) return 35;
+  Shortcuts *withWindowKey = [[Shortcuts alloc] initWithDefaults:defaults];
+  if (![[withWindowKey bindingForMode:PaletteModeShortcuts].display isEqualToString:@"⌃⌥⌘K"]) return 36;
+  if (![withWindowKey problemWithBinding:Binding(kVK_ANSI_K, all, @"K") forMode:PaletteModeManage]) return 37;  // taken now
+
   if (![ShortcutKeyLabel(kVK_Space, @" ") isEqualToString:@"Space"]) return 30;
   if (![ShortcutKeyLabel(kVK_ANSI_G, @"g") isEqualToString:@"G"]) return 31;
   if (![ShortcutKeyLabel(kVK_F5, nil) isEqualToString:@"F5"]) return 32;
@@ -322,7 +330,7 @@ static int TestRecorder(void) {
   // Without the mouse: Down and Up choose a row, Return records, Delete clears, and Down
   // past the last row reaches Reset to defaults.
   BOOL (^navigate)(UInt32) = ^BOOL(UInt32 keyCode) { return [window handleNavigationKey:KeyPress(keyCode, 0, @"")]; };
-  for (int i = 0; i < 5; i++) navigate(kVK_UpArrow);  // clicking a shortcut selected its row
+  for (int i = 0; i < 6; i++) navigate(kVK_UpArrow);  // clicking a shortcut selected its row
   if (window.selectedIndex != 0) return 80;
   navigate(kVK_DownArrow);
   navigate(kVK_DownArrow);
@@ -335,8 +343,8 @@ static int TestRecorder(void) {
   if (window.selectedIndex != 1) return 85;
   navigate(kVK_Delete);
   if ([shortcuts bindingForMode:PaletteModeAdd]) return 86;
-  for (int i = 0; i < 5; i++) navigate(kVK_DownArrow);
-  if (window.selectedIndex != 4) return 87;
+  for (int i = 0; i < 7; i++) navigate(kVK_DownArrow);
+  if (window.selectedIndex != 5) return 87;  // the five rows, then Reset to defaults
   if (navigate(kVK_Delete)) return 88;  // Delete does nothing on Reset to defaults
   navigate(kVK_Return);
   if (![[shortcuts bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"]) return 89;

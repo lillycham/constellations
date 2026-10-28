@@ -31,6 +31,7 @@ NSString *PaletteModeName(PaletteMode mode) {
     case PaletteModeRecall: return @"Recall constellation";
     case PaletteModeUpdateLayout: return @"Update layout";
     case PaletteModeManage: return @"Manage constellations";
+    case PaletteModeShortcuts: return @"Keyboard shortcuts";
   }
 }
 
@@ -40,6 +41,7 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
     case PaletteModeRecall: return StarIcon(size + 1, size + 4, colour);
     case PaletteModeUpdateLayout: return Symbol(@"square.grid.3x3.fill", size, colour);
     case PaletteModeManage: return Symbol(@"list.bullet", size, colour);
+    case PaletteModeShortcuts: return Symbol(@"keyboard", size, colour);
   }
 }
 

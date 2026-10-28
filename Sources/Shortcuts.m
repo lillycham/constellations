@@ -1,6 +1,7 @@
 #import "Shortcuts.h"
 #import <Carbon/Carbon.h>
 #import "Actions.h"
+#import "ShortcutsWindow.h"
 
 NSNotificationName const ShortcutsDidChangeNotification = @"ShortcutsDidChange";
 
@@ -9,7 +10,7 @@ static const UInt32 HotkeySignature = 'Cnst';
 // Carbon hotkeys fire only for a key with one of these. Shift alone would block typing.
 static const UInt32 PrimaryModifiers = controlKey | optionKey | cmdKey;
 
-static const PaletteMode AllModes[] = {PaletteModeAdd, PaletteModeRecall, PaletteModeUpdateLayout, PaletteModeManage};
+static const PaletteMode AllModes[] = {PaletteModeAdd, PaletteModeRecall, PaletteModeUpdateLayout, PaletteModeManage, PaletteModeShortcuts};
 static const size_t ModeCount = sizeof(AllModes) / sizeof(AllModes[0]);
 
 // The key of each action in the saved dictionary.
@@ -19,6 +20,7 @@ static NSString *StorageName(PaletteMode mode) {
     case PaletteModeRecall: return @"recall";
     case PaletteModeUpdateLayout: return @"layout";
     case PaletteModeManage: return @"manage";
+    case PaletteModeShortcuts: return @"shortcuts";
   }
 }
 
@@ -98,7 +100,8 @@ static ShortcutBinding *DefaultBinding(PaletteMode mode) {
     case PaletteModeAdd: return [[ShortcutBinding alloc] initWithKeyCode:kVK_ANSI_G modifiers:modifiers keyLabel:@"G"];
     case PaletteModeRecall: return [[ShortcutBinding alloc] initWithKeyCode:kVK_ANSI_P modifiers:modifiers keyLabel:@"P"];
     case PaletteModeUpdateLayout: return [[ShortcutBinding alloc] initWithKeyCode:kVK_ANSI_L modifiers:modifiers keyLabel:@"L"];
-    case PaletteModeManage: return nil;
+    case PaletteModeManage:
+    case PaletteModeShortcuts: return nil;
   }
 }
 
@@ -281,6 +284,7 @@ static Shortcuts *sharedShortcuts;
     case PaletteModeRecall: ActionSummonGroup(); break;
     case PaletteModeUpdateLayout: ActionUpdateLayout(); break;
     case PaletteModeManage: ActionManageGroups(); break;
+    case PaletteModeShortcuts: [ShortcutsWindowController.shared show]; break;
   }
 }
 
