@@ -9,7 +9,33 @@ static const CGFloat PillWidth = 140, PillHeight = 24;
 static const PaletteMode RowModes[] = {PaletteModeRecall, PaletteModeAdd, PaletteModeUpdateLayout, PaletteModeManage};
 static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 
+// Highlights the selected row.
+@interface SelectionView : NSView
+@end
+
+@implementation SelectionView
+- (void)drawRect:(NSRect)dirty {
+  [[NSColor.labelColor colorWithAlphaComponent:0.08] setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:8 yRadius:8] fill];
+}
+@end
+
+// The window's content. It takes the keys that are not for a control.
+@interface ShortcutsContentView : NSView
+@property (weak) ShortcutsWindowController *controller;
+@end
+
+@implementation ShortcutsContentView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)keyDown:(NSEvent *)event {
+  if (![self.controller handleNavigationKey:event]) [super keyDown:event];
+}
+@end
+
 @interface ShortcutsWindowController ()
+@property (readwrite) NSInteger selectedIndex;  // a row, or RowCount for Reset to defaults
+@property NSView *highlight;
+@property NSButton *resetButton;
 @property NSMutableDictionary<NSNumber *, NSButton *> *pills;
 @property NSMutableDictionary<NSNumber *, NSTextField *> *names;
 @property NSMutableDictionary<NSNumber *, NSTextField *> *notes;
@@ -45,7 +71,11 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
   _notes = [NSMutableDictionary dictionary];
   _problems = [NSMutableDictionary dictionary];
 
-  NSView *content = window.contentView;
+  ShortcutsContentView *content = [[ShortcutsContentView alloc] initWithFrame:window.contentView.bounds];
+  content.controller = self;
+  window.contentView = content;
+  _highlight = [SelectionView new];
+  [content addSubview:_highlight];
   for (NSUInteger i = 0; i < RowCount; i++) [self addRow:RowModes[i] atIndex:i to:content];
   [self addFooterTo:content];
 
@@ -78,6 +108,7 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
   NSButton *pill = [NSButton buttonWithTitle:@"" target:self action:@selector(pillClicked:)];
   pill.bezelStyle = NSBezelStyleRounded;
   pill.tag = mode;
+  pill.refusesFirstResponder = YES;  // the keys stay with the window
   pill.frame = NSMakeRect(WindowWidth - SideMargin - PillWidth, y + (RowHeight - PillHeight) / 2, PillWidth, PillHeight);
   [content addSubview:pill];
   self.pills[@(mode)] = pill;
@@ -92,7 +123,9 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 - (void)addFooterTo:(NSView *)content {
   NSButton *reset = [NSButton buttonWithTitle:@"Reset to defaults" target:self action:@selector(resetClicked:)];
   reset.frame = NSMakeRect(SideMargin - 6, 12, 140, 28);
+  reset.refusesFirstResponder = YES;
   [content addSubview:reset];
+  self.resetButton = reset;
 }
 
 // Sets every row's text from the saved bindings and the current recording.
@@ -124,6 +157,14 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
     nameField.frame = NSMakeRect(SideMargin + 36, nameY, ceil(nameField.frame.size.width), ceil(nameField.frame.size.height));
     noteField.frame = NSMakeRect(SideMargin + 36, rowY + 12, WindowWidth - 2 * SideMargin - 36 - PillWidth - 12, ceil(noteField.frame.size.height));
   }
+
+  // The selection sits behind the row, or around the Reset button.
+  if (self.selectedIndex < (NSInteger)RowCount) {
+    CGFloat rowY = height - TopPadding - RowHeight * (self.selectedIndex + 1);
+    self.highlight.frame = NSMakeRect(SideMargin - 12, rowY + 4, WindowWidth - 2 * SideMargin + 24, RowHeight - 8);
+  } else {
+    self.highlight.frame = NSInsetRect(self.resetButton.frame, -3, -2);
+  }
 }
 
 #pragma mark - Reading the rows (for the self-test)
@@ -135,9 +176,40 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 #pragma mark - Actions
 
 - (void)show {
+  self.selectedIndex = 0;
   [self refresh];
   [NSApp activateIgnoringOtherApps:YES];
   [self.window makeKeyAndOrderFront:nil];
+  [self.window makeFirstResponder:self.window.contentView];
+}
+
+// Up and Down choose a row, and Reset to defaults below the last one. Return records the
+// row's shortcut, or resets. Delete clears the row's shortcut. Escape closes the window.
+// Returns whether the key was used. While a shortcut records, the recorder has the keys.
+- (BOOL)handleNavigationKey:(NSEvent *)event {
+  if (self.recording || ShortcutModifiersFromFlags(event.modifierFlags) != 0) return NO;
+  BOOL onRow = self.selectedIndex < (NSInteger)RowCount;
+  PaletteMode mode = onRow ? RowModes[self.selectedIndex] : PaletteModeRecall;
+
+  switch (event.keyCode) {
+    case kVK_DownArrow: self.selectedIndex = MIN(self.selectedIndex + 1, (NSInteger)RowCount); break;
+    case kVK_UpArrow: self.selectedIndex = MAX(self.selectedIndex - 1, 0); break;
+    case kVK_Return:
+    case kVK_ANSI_KeypadEnter:
+      if (onRow) { [self.problems removeObjectForKey:@(mode)]; [self startRecording:mode]; }
+      else [self resetClicked:nil];
+      break;
+    case kVK_Delete:
+    case kVK_ForwardDelete:
+      if (!onRow) return NO;
+      [self.problems removeObjectForKey:@(mode)];
+      [Shortcuts.shared setBinding:nil forMode:mode];
+      break;
+    case kVK_Escape: [self.window performClose:nil]; return YES;
+    default: return NO;
+  }
+  [self refresh];
+  return YES;
 }
 
 - (void)resetClicked:(id)sender {
@@ -148,6 +220,7 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 
 - (void)pillClicked:(NSButton *)pill {
   PaletteMode mode = (PaletteMode)pill.tag;
+  for (NSUInteger i = 0; i < RowCount; i++) if (RowModes[i] == mode) self.selectedIndex = (NSInteger)i;
   BOOL wasRecording = self.recording && self.recording.integerValue == mode;
   [self stopRecording];
   if (wasRecording) return;  // a second click cancels

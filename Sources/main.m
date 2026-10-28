@@ -319,8 +319,31 @@ static int TestRecorder(void) {
   [[window pillForMode:PaletteModeAdd] performClick:nil];  // a second click cancels
   if (window.isRecording) return 49;
 
+  // Without the mouse: Down and Up choose a row, Return records, Delete clears, and Down
+  // past the last row reaches Reset to defaults.
+  BOOL (^navigate)(UInt32) = ^BOOL(UInt32 keyCode) { return [window handleNavigationKey:KeyPress(keyCode, 0, @"")]; };
+  for (int i = 0; i < 5; i++) navigate(kVK_UpArrow);  // clicking a shortcut selected its row
+  if (window.selectedIndex != 0) return 80;
+  navigate(kVK_DownArrow);
+  navigate(kVK_DownArrow);
+  if (window.selectedIndex != 2) return 81;
+  if (!navigate(kVK_Return) || !window.isRecording) return 82;
+  if (navigate(kVK_DownArrow)) return 83;  // the recorder has the keys now
+  Send(KeyPress(kVK_ANSI_K, all, @"k"));
+  if (![[shortcuts bindingForMode:PaletteModeUpdateLayout].display isEqualToString:@"⌃⌥⌘K"] || window.isRecording) return 84;
+  navigate(kVK_UpArrow);
+  if (window.selectedIndex != 1) return 85;
+  navigate(kVK_Delete);
+  if ([shortcuts bindingForMode:PaletteModeAdd]) return 86;
+  for (int i = 0; i < 5; i++) navigate(kVK_DownArrow);
+  if (window.selectedIndex != 4) return 87;
+  if (navigate(kVK_Delete)) return 88;  // Delete does nothing on Reset to defaults
+  navigate(kVK_Return);
+  if (![[shortcuts bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"]) return 89;
+  if (![[shortcuts bindingForMode:PaletteModeUpdateLayout].display isEqualToString:@"⌃⌥⌘L"]) return 90;
+
   [defaults removePersistentDomainForName:suite];
-  puts("Recorder saved, refused, cancelled and cleared shortcuts as expected.");
+  puts("Recorder saved, refused, cancelled and cleared shortcuts as expected, from the mouse and the keyboard.");
   return 0;
 }
 
@@ -401,6 +424,45 @@ static int TestManage(void) {
   return 0;
 }
 
+// Opens real alerts and answers each with a key press. It shows each alert for a moment.
+static int TestAlerts(void) {
+  [NSApplication sharedApplication];
+  [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+  __block BOOL stuck = NO;
+
+  NSModalResponse (^answer)(NSAlert *, UInt32, NSString *) = ^NSModalResponse(NSAlert *alert, UInt32 keyCode, NSString *characters) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      // Address the key to the alert's window, as the window server would.
+      [alert.window makeKeyAndOrderFront:nil];
+      [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:alert.window.windowNumber
+                                         context:nil characters:characters charactersIgnoringModifiers:characters isARepeat:NO keyCode:(unsigned short)keyCode]
+               atStart:YES];
+    });
+    // If the key never arrives, close the alert so the test fails instead of hanging.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if (NSApp.modalWindow) { stuck = YES; [NSApp abortModal]; }
+    });
+    return ActionsRunAlert(alert);
+  };
+  NSAlert *(^alert)(NSUInteger) = ^NSAlert *(NSUInteger buttons) {
+    NSAlert *made = [NSAlert new];
+    made.messageText = @"Test";
+    if (buttons == 2) { [made addButtonWithTitle:@"Reconnect"]; [made addButtonWithTitle:@"Skip"]; }
+    return made;
+  };
+
+  NSModalResponse escapeOne = answer(alert(1), kVK_Escape, @"\e");
+  NSModalResponse escapeTwo = answer(alert(2), kVK_Escape, @"\e");
+  answer(alert(1), kVK_Return, @"\r");  // an OK alert has no useful response, only that it closes
+  NSModalResponse returnTwo = answer(alert(2), kVK_Return, @"\r");
+  if (stuck) return 100;
+  if (escapeOne != NSAlertFirstButtonReturn) return 101;  // Escape closes an OK alert
+  if (escapeTwo != NSAlertSecondButtonReturn) return 102;  // Escape takes the second button
+  if (returnTwo != NSAlertFirstButtonReturn) return 103;  // Return takes the first
+  puts("Alerts answered Return and Escape.");
+  return 0;
+}
+
 #pragma mark - Entry point
 
 int main(int argc, const char **argv) {
@@ -410,6 +472,7 @@ int main(int argc, const char **argv) {
     if (argc == 2 && strcmp(argv[1], "--test-shortcuts") == 0) return TestShortcuts();
     if (argc == 2 && strcmp(argv[1], "--test-recorder") == 0) return TestRecorder();
     if (argc == 2 && strcmp(argv[1], "--test-manage") == 0) return TestManage();
+    if (argc == 2 && strcmp(argv[1], "--test-alerts") == 0) return TestAlerts();
     // --render-shortcuts <png> [dark] [recording]
     if (argc >= 3 && strcmp(argv[1], "--render-shortcuts") == 0) {
       BOOL dark = NO, recording = NO;

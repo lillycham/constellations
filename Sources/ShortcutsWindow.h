@@ -13,5 +13,8 @@
 - (NSButton *)pillForMode:(PaletteMode)mode;
 - (NSString *)noteForMode:(PaletteMode)mode;
 - (BOOL)isRecording;
+@property (readonly) NSInteger selectedIndex;  // the selected row, or the row count for Reset to defaults
+// The keys that work without the mouse (see the .m). Returns whether the key was used.
+- (BOOL)handleNavigationKey:(NSEvent *)event;
 
 @end

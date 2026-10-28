@@ -1,5 +1,6 @@
 #import "Actions.h"
 #import <ApplicationServices/ApplicationServices.h>
+#import <Carbon/Carbon.h>
 #import "GroupStore.h"
 #import "Palette.h"
 #import "Spaces.h"
@@ -13,11 +14,26 @@ static BOOL summonInProgress;
 
 void ActionsNoteExternalApp(pid_t pid) { lastExternalPID = pid; }
 
+NSModalResponse ActionsRunAlert(NSAlert *alert) {
+  [NSApp activateIgnoringOtherApps:YES];
+  // AppKit only lets Escape press a button titled Cancel, so press the second button, or
+  // the only one, here.
+  NSModalResponse escape = alert.buttons.count > 1 ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn;
+  id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+    if (event.keyCode != kVK_Escape) return event;
+    [NSApp stopModalWithCode:escape];
+    return nil;
+  }];
+  NSModalResponse response = [alert runModal];
+  [NSEvent removeMonitor:monitor];
+  return response;
+}
+
 void ActionsShowAlert(NSString *title, NSString *message) {
   NSAlert *alert = [NSAlert new];
   alert.messageText = title;
   alert.informativeText = message;
-  [alert runModal];
+  ActionsRunAlert(alert);
 }
 
 static CGDirectDisplayID ActiveDisplay(void) {
@@ -118,7 +134,8 @@ void ActionUpdateLayout(void) {
   }
   store.groups[name] = updated;
   [store save];
-  ActionsShowAlert(@"Layout saved", [NSString stringWithFormat:@"Saved the layout for %@.", name]);
+  // Not an alert: a success should not need a key press to dismiss.
+  if (ActionsShowConfirmation) ActionsShowConfirmation([NSString stringWithFormat:@"Layout saved for %@", name]);
 }
 
 #pragma mark - Summon
@@ -129,8 +146,7 @@ static BOOL ConfirmReconnect(NSDictionary *missing) {
   confirm.informativeText = [NSString stringWithFormat:@"Found one accessible window titled “%@” in %@. Use it for this constellation?", missing[WindowKeyTitle], missing[WindowKeyApp]];
   [confirm addButtonWithTitle:@"Reconnect"];
   [confirm addButtonWithTitle:@"Skip"];
-  [NSApp activateIgnoringOtherApps:YES];
-  return [confirm runModal] == NSAlertFirstButtonReturn;
+  return ActionsRunAlert(confirm) == NSAlertFirstButtonReturn;
 }
 
 // What to do with a record whose window is gone: offer the one lookalike, if any.

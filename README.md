@@ -28,7 +28,7 @@ When some windows cannot be recalled or laid out, the alert lists each window wi
 
 ## Source layout
 
-- `Sources/main.m`: menu bar app and the `--test-palette`, `--test-panel`, `--test-shortcuts`, `--test-recorder`, `--test-manage`, `--render-palette` and `--render-shortcuts` self-tests. The tests that save use their own defaults suites, so they never change your saved shortcuts or constellations.
+- `Sources/main.m`: menu bar app and the `--test-palette`, `--test-panel`, `--test-shortcuts`, `--test-recorder`, `--test-manage`, `--test-alerts`, `--render-palette` and `--render-shortcuts` self-tests. The tests that save use their own defaults suites, so they never change your saved shortcuts or constellations.
 - `Sources/Shortcuts.m`: the saved shortcuts and their registration as global hotkeys.
 - `Sources/ShortcutsWindow.m`: the Keyboard Shortcuts window and its recorder.
 - `Sources/Actions.m`: add, recall, update layout and manage constellations.

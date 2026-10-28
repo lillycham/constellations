@@ -15,3 +15,7 @@ void ActionsNoteExternalApp(pid_t pid);
 extern void (^ActionsShowConfirmation)(NSString *message);
 
 void ActionsShowAlert(NSString *title, NSString *message);
+
+// Runs an alert that answers to the keyboard: Return presses the first button, and
+// Escape the second, or the only one.
+NSModalResponse ActionsRunAlert(NSAlert *alert);
