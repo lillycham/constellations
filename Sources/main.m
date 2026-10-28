@@ -169,9 +169,10 @@ static int RenderPalette(const char *path, PaletteMode mode, BOOL focused) {
 }
 
 // --render-shortcuts <png> [dark]: the Keyboard Shortcuts window, with the saved shortcuts.
-static int RenderShortcuts(const char *path, BOOL dark) {
+static int RenderShortcuts(const char *path, BOOL dark, BOOL recording) {
   [NSApplication sharedApplication];
   ShortcutsWindowController *controller = [ShortcutsWindowController new];
+  if (recording) [[controller pillForMode:PaletteModeAdd] performClick:nil];
   // A window that is not shown has no background of its own and no appearance, so give both.
   NSView *view = controller.window.contentView;
   view.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
@@ -283,7 +284,7 @@ static int TestRecorder(void) {
 
   if (![[window pillForMode:PaletteModeManage].title isEqualToString:@"Record"]) return 40;
   [[window pillForMode:PaletteModeManage] performClick:nil];
-  if (!window.isRecording || ![[window pillForMode:PaletteModeManage].title isEqualToString:@"Type shortcut…"]) return 41;
+  if (!window.isRecording || ![[window pillForMode:PaletteModeManage].title isEqualToString:@"Enter shortcut…"]) return 41;
   Send(KeyPress(kVK_ANSI_M, all, @"m"));
   if (window.isRecording || ![[shortcuts bindingForMode:PaletteModeManage].display isEqualToString:@"⌃⌥⌘M"]) return 42;
   if (![[window pillForMode:PaletteModeManage].title isEqualToString:@"⌃⌥⌘M"]) return 43;
@@ -322,8 +323,14 @@ int main(int argc, const char **argv) {
     if (argc == 2 && strcmp(argv[1], "--test-palette") == 0) return TestPalette();
     if (argc == 2 && strcmp(argv[1], "--test-shortcuts") == 0) return TestShortcuts();
     if (argc == 2 && strcmp(argv[1], "--test-recorder") == 0) return TestRecorder();
-    if ((argc == 3 || argc == 4) && strcmp(argv[1], "--render-shortcuts") == 0) {
-      return RenderShortcuts(argv[2], argc == 4 && strcmp(argv[3], "dark") == 0);
+    // --render-shortcuts <png> [dark] [recording]
+    if (argc >= 3 && strcmp(argv[1], "--render-shortcuts") == 0) {
+      BOOL dark = NO, recording = NO;
+      for (int i = 3; i < argc; i++) {
+        if (strcmp(argv[i], "dark") == 0) dark = YES;
+        if (strcmp(argv[i], "recording") == 0) recording = YES;
+      }
+      return RenderShortcuts(argv[2], dark, recording);
     }
     // --render-palette <png> [add|layout|manage] [focus]; recall is the default mode
     if (argc >= 3 && strcmp(argv[1], "--render-palette") == 0) {

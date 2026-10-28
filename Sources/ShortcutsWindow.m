@@ -2,7 +2,7 @@
 #import <Carbon/Carbon.h>
 #import "Shortcuts.h"
 
-static const CGFloat WindowWidth = 480, RowHeight = 60, TopPadding = 8, FooterHeight = 84, SideMargin = 24;
+static const CGFloat WindowWidth = 480, RowHeight = 60, TopPadding = 8, FooterHeight = 52, SideMargin = 24;
 static const CGFloat PillWidth = 140, PillHeight = 24;
 
 // The rows: recall first, as it is the action used most.
@@ -90,12 +90,6 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
 }
 
 - (void)addFooterTo:(NSView *)content {
-  NSTextField *hint = [NSTextField wrappingLabelWithString:@"Shortcuts require ⌃, ⌥ or ⌘. Escape to cancel, Delete to clear."];
-  hint.font = [NSFont systemFontOfSize:11];
-  hint.textColor = NSColor.secondaryLabelColor;
-  hint.frame = NSMakeRect(SideMargin, 44, WindowWidth - 2 * SideMargin, 30);
-  [content addSubview:hint];
-
   NSButton *reset = [NSButton buttonWithTitle:@"Reset to defaults" target:self action:@selector(resetClicked:)];
   reset.frame = NSMakeRect(SideMargin - 6, 12, 140, 28);
   [content addSubview:reset];
@@ -110,12 +104,12 @@ static const NSUInteger RowCount = sizeof(RowModes) / sizeof(RowModes[0]);
     ShortcutBinding *binding = [Shortcuts.shared bindingForMode:mode];
     BOOL recording = self.recording && self.recording.integerValue == mode;
 
-    self.pills[key].title = recording ? @"Type shortcut…" : (binding ? binding.display : @"Record");
+    self.pills[key].title = recording ? @"Enter shortcut…" : (binding ? binding.display : @"Record");
 
     NSString *note = self.problems[key];
     NSColor *colour = NSColor.systemRedColor;
     if (!note && [Shortcuts.shared statusForMode:mode] == ShortcutInUse) note = @"In use by another app";
-    if (!note && recording) { note = @"Escape to cancel"; colour = NSColor.secondaryLabelColor; }
+    if (!note && recording) { note = @"Esc to cancel · Delete to clear"; colour = NSColor.secondaryLabelColor; }
     NSTextField *noteField = self.notes[key];
     noteField.stringValue = note ?: @"";
     noteField.textColor = colour;
