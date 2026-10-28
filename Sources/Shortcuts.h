@@ -30,6 +30,8 @@ typedef NS_ENUM(NSInteger, ShortcutStatus) {
 @interface Shortcuts : NSObject
 
 @property (class, readonly) Shortcuts *shared;
+// Replaces the shared instance, so a self-test can use its own defaults.
++ (void)setShared:(Shortcuts *)shortcuts;
 
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults;
 

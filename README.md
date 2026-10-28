@@ -10,6 +10,8 @@ Every action uses a palette that filters names as you type. Use Up and Down to s
 
 The palette header names the action and shows its hotkey, so it is clear which action opened it: add, recall, update layout or manage. The palette is a non-activating, translucent panel. It closes when Escape is pressed or it loses key focus. Its fade respects Reduce Motion.
 
+Choose **Keyboard Shortcuts…** from the menu to change the shortcuts. Click a shortcut, then press the new keys. Escape cancels and Delete clears it. A shortcut needs at least one of Control, Option and Command, and two actions cannot share one. If macOS or another app already uses a shortcut, the row says so. The defaults are Control-Option-Command G (add), P (recall) and L (update layout). Manage has no default shortcut. The shortcuts are saved across app restarts.
+
 The app requests Accessibility permission on first use. Grant it in System Settings and try again. Constellations and recent order are saved across app restarts. Original live windows are identified by process ID, process start time, bundle ID and window ID.
 
 The **Experimental order-aware raise** menu setting is off by default. When enabled, the app waits for each window of the constellation to be focused and clear of overlapping normal windows, then verifies the constellation. If a request or check fails, it retries with the original fixed-delay method and reports a failure if the final check does not pass. Normal-window overlap is a conservative approximation; floating windows and unusual window shapes are not fully modelled.
@@ -26,7 +28,9 @@ When some windows cannot be recalled or laid out, the alert lists each window wi
 
 ## Source layout
 
-- `Sources/main.m`: menu bar app, hotkeys and the `--test-palette`, `--test-panel` and `--render-palette` self-tests.
+- `Sources/main.m`: menu bar app and the `--test-palette`, `--test-panel`, `--test-shortcuts`, `--test-recorder`, `--render-palette` and `--render-shortcuts` self-tests. The shortcut tests use their own defaults suites, so they never change your saved shortcuts.
+- `Sources/Shortcuts.m`: the saved shortcuts and their registration as global hotkeys.
+- `Sources/ShortcutsWindow.m`: the Keyboard Shortcuts window and its recorder.
 - `Sources/Actions.m`: add, recall, update layout and manage constellations.
 - `Sources/Palette.m`: the constellation picker panel. (The code still says "group"; saved data keeps that name.)
 - `Sources/GroupStore.m`: saved constellations and recent order.

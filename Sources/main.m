@@ -4,6 +4,7 @@
 #import "GroupStore.h"
 #import "Palette.h"
 #import "Shortcuts.h"
+#import "ShortcutsWindow.h"
 #import "Spaces.h"
 #import "Windows.h"
 
@@ -19,6 +20,7 @@
 - (void)summon:(id)sender { ActionSummonGroup(); }
 - (void)updateLayout:(id)sender { ActionUpdateLayout(); }
 - (void)manage:(id)sender { ActionManageGroups(); }
+- (void)showShortcuts:(id)sender { [ShortcutsWindowController.shared show]; }
 - (void)toggleOrderAware:(NSMenuItem *)sender {
   BOOL enabled = ![NSUserDefaults.standardUserDefaults boolForKey:@"ExperimentalOrderAwareRaise"];
   [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"ExperimentalOrderAwareRaise"];
@@ -41,6 +43,8 @@
   action(PaletteModeRecall, @selector(summon:));
   action(PaletteModeUpdateLayout, @selector(updateLayout:));
   action(PaletteModeManage, @selector(manage:));
+  [menu addItem:NSMenuItem.separatorItem];
+  item(@"Keyboard Shortcuts…", @selector(showShortcuts:));
   [menu addItem:NSMenuItem.separatorItem];
   NSMenuItem *experimental = [menu addItemWithTitle:@"Experimental order-aware raise" action:@selector(toggleOrderAware:) keyEquivalent:@""];
   experimental.target = self;
@@ -164,6 +168,23 @@ static int RenderPalette(const char *path, PaletteMode mode, BOOL focused) {
   return [png writeToFile:[NSString stringWithUTF8String:path] atomically:YES] ? 0 : 1;
 }
 
+// --render-shortcuts <png> [dark]: the Keyboard Shortcuts window, with the saved shortcuts.
+static int RenderShortcuts(const char *path, BOOL dark) {
+  [NSApplication sharedApplication];
+  ShortcutsWindowController *controller = [ShortcutsWindowController new];
+  // A window that is not shown has no background of its own and no appearance, so give both.
+  NSView *view = controller.window.contentView;
+  view.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+  view.wantsLayer = YES;
+  [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+    view.layer.backgroundColor = NSColor.windowBackgroundColor.CGColor;
+  }];
+  NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+  [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
+  NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+  return [png writeToFile:[NSString stringWithUTF8String:path] atomically:YES] ? 0 : 1;
+}
+
 // Each failed check returns its own code, so a failure says which one it was.
 static int TestPalette(void) {
   [NSApplication sharedApplication];
@@ -237,6 +258,62 @@ static int TestShortcuts(void) {
   return 0;
 }
 
+static NSEvent *KeyPress(UInt32 keyCode, NSEventModifierFlags flags, NSString *characters) {
+  return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0 windowNumber:0
+                           context:nil characters:characters charactersIgnoringModifiers:characters isARepeat:NO keyCode:(unsigned short)keyCode];
+}
+
+// Sends the key press through the application, where the recorder's event monitor sees it.
+static void Send(NSEvent *event) {
+  [NSApp postEvent:event atStart:NO];
+  NSEvent *next = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.5] inMode:NSDefaultRunLoopMode dequeue:YES];
+  if (next) [NSApp sendEvent:next];
+}
+
+// Drives the Keyboard Shortcuts window with key presses. Uses a throwaway defaults suite.
+static int TestRecorder(void) {
+  [NSApplication sharedApplication];
+  NSString *suite = @"local.constellations.test.recorder";
+  NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+  [defaults removePersistentDomainForName:suite];
+  Shortcuts *shortcuts = [[Shortcuts alloc] initWithDefaults:defaults];
+  [Shortcuts setShared:shortcuts];
+  ShortcutsWindowController *window = [ShortcutsWindowController new];
+  NSEventModifierFlags all = NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagCommand;
+
+  if (![[window pillForMode:PaletteModeManage].title isEqualToString:@"Record"]) return 40;
+  [[window pillForMode:PaletteModeManage] performClick:nil];
+  if (!window.isRecording || ![[window pillForMode:PaletteModeManage].title isEqualToString:@"Type shortcut…"]) return 41;
+  Send(KeyPress(kVK_ANSI_M, all, @"m"));
+  if (window.isRecording || ![[shortcuts bindingForMode:PaletteModeManage].display isEqualToString:@"⌃⌥⌘M"]) return 42;
+  if (![[window pillForMode:PaletteModeManage].title isEqualToString:@"⌃⌥⌘M"]) return 43;
+
+  [[window pillForMode:PaletteModeAdd] performClick:nil];
+  Send(KeyPress(kVK_ANSI_P, all, @"p"));  // Recall has this one
+  if (![[shortcuts bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"]) return 44;
+  if (![[window noteForMode:PaletteModeAdd] hasPrefix:@"Already used by"]) return 45;
+
+  [[window pillForMode:PaletteModeAdd] performClick:nil];
+  Send(KeyPress(kVK_ANSI_X, 0, @"x"));  // no modifier
+  if (![[shortcuts bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"] || ![[window noteForMode:PaletteModeAdd] hasPrefix:@"Use at least"]) return 46;
+
+  [[window pillForMode:PaletteModeAdd] performClick:nil];
+  Send(KeyPress(kVK_Escape, 0, @"\e"));
+  if (window.isRecording || ![[shortcuts bindingForMode:PaletteModeAdd].display isEqualToString:@"⌃⌥⌘G"]) return 47;
+
+  [[window pillForMode:PaletteModeManage] performClick:nil];
+  Send(KeyPress(kVK_Delete, 0, @"\x7f"));
+  if ([shortcuts bindingForMode:PaletteModeManage] || ![[window pillForMode:PaletteModeManage].title isEqualToString:@"Record"]) return 48;
+
+  [[window pillForMode:PaletteModeAdd] performClick:nil];
+  [[window pillForMode:PaletteModeAdd] performClick:nil];  // a second click cancels
+  if (window.isRecording) return 49;
+
+  [defaults removePersistentDomainForName:suite];
+  puts("Recorder saved, refused, cancelled and cleared shortcuts as expected.");
+  return 0;
+}
+
 #pragma mark - Entry point
 
 int main(int argc, const char **argv) {
@@ -244,6 +321,10 @@ int main(int argc, const char **argv) {
     if (argc == 2 && strcmp(argv[1], "--test-panel") == 0) return TestPanel();
     if (argc == 2 && strcmp(argv[1], "--test-palette") == 0) return TestPalette();
     if (argc == 2 && strcmp(argv[1], "--test-shortcuts") == 0) return TestShortcuts();
+    if (argc == 2 && strcmp(argv[1], "--test-recorder") == 0) return TestRecorder();
+    if ((argc == 3 || argc == 4) && strcmp(argv[1], "--render-shortcuts") == 0) {
+      return RenderShortcuts(argv[2], argc == 4 && strcmp(argv[3], "dark") == 0);
+    }
     // --render-palette <png> [add|layout|manage] [focus]; recall is the default mode
     if (argc >= 3 && strcmp(argv[1], "--render-palette") == 0) {
       PaletteMode mode = PaletteModeRecall;

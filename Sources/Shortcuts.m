@@ -116,12 +116,17 @@ static OSStatus HandleHotkey(EventHandlerCallRef next, EventRef event, void *con
 
 @implementation Shortcuts
 
+static Shortcuts *sharedShortcuts;
+
 + (Shortcuts *)shared {
-  static Shortcuts *shared;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ shared = [[Shortcuts alloc] initWithDefaults:NSUserDefaults.standardUserDefaults]; });
-  return shared;
+  dispatch_once(&once, ^{
+    if (!sharedShortcuts) sharedShortcuts = [[Shortcuts alloc] initWithDefaults:NSUserDefaults.standardUserDefaults];
+  });
+  return sharedShortcuts;
 }
+
++ (void)setShared:(Shortcuts *)shortcuts { sharedShortcuts = shortcuts; }
 
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults {
   if ((self = [super init])) {
