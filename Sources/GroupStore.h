@@ -9,11 +9,16 @@
 
 + (instancetype)shared;
 
+// The store saves to these defaults. `init` uses the standard ones. A self-test passes
+// its own suite, so it never changes the saved constellations.
+- (instancetype)initWithDefaults:(NSUserDefaults *)defaults;
+
 - (void)load;
 - (void)save;
 - (void)markRecent:(NSString *)name;
 - (void)renameGroup:(NSString *)name to:(NSString *)newName;
 - (void)deleteGroup:(NSString *)name;
+- (void)removeWindowAtIndex:(NSUInteger)index fromGroup:(NSString *)name;
 - (BOOL)hasGroupNamed:(NSString *)name ignoring:(NSString *)ignored;
 
 @end

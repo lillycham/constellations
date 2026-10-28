@@ -28,7 +28,7 @@ When some windows cannot be recalled or laid out, the alert lists each window wi
 
 ## Source layout
 
-- `Sources/main.m`: menu bar app and the `--test-palette`, `--test-panel`, `--test-shortcuts`, `--test-recorder`, `--render-palette` and `--render-shortcuts` self-tests. The shortcut tests use their own defaults suites, so they never change your saved shortcuts.
+- `Sources/main.m`: menu bar app and the `--test-palette`, `--test-panel`, `--test-shortcuts`, `--test-recorder`, `--test-manage`, `--render-palette` and `--render-shortcuts` self-tests. The tests that save use their own defaults suites, so they never change your saved shortcuts or constellations.
 - `Sources/Shortcuts.m`: the saved shortcuts and their registration as global hotkeys.
 - `Sources/ShortcutsWindow.m`: the Keyboard Shortcuts window and its recorder.
 - `Sources/Actions.m`: add, recall, update layout and manage constellations.
@@ -37,7 +37,7 @@ When some windows cannot be recalled or laid out, the alert lists each window wi
 - `Sources/Windows.m`: window records, reconnection and layout through the Accessibility API.
 - `Sources/Spaces.m`: private SkyLight calls to read and move Spaces.
 
-`--render-palette <png> [add|layout|manage] [focus]` writes an image of a palette with sample data. Use `focus` to render the field as it looks live: a focused field draws its text higher than an unfocused one.
+`--render-palette <png> [add|layout|manage|windows|rename|refused|delete] [focus]` writes an image of a palette with sample data. The last four are states of manage. Use `focus` to render the field as it looks live: a focused field draws its text higher than an unfocused one.
 
 ## Demo recording
 

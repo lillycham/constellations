@@ -93,8 +93,9 @@
 
 #pragma mark - Self-tests
 
+// A store that saves to a throwaway suite, so a test never changes the saved constellations.
 static GroupStore *TestStore(NSDictionary *groups, NSArray *recent) {
-  GroupStore *store = [GroupStore new];
+  GroupStore *store = [[GroupStore alloc] initWithDefaults:[[NSUserDefaults alloc] initWithSuiteName:@"local.constellations.test.store"]];
   store.groups = [groups mutableCopy];
   store.recent = [recent mutableCopy];
   return store;
@@ -146,15 +147,23 @@ static int TestPanel(void) {
 
 // With `focused`, the panel is shown briefly and its field made first responder,
 // so the render shows the field as it looks live, not as it looks offscreen.
-static int RenderPalette(const char *path, PaletteMode mode, BOOL focused) {
+// `step` puts the manage palette in one of its states: windows, rename, refused or delete.
+// The sample windows do not exist, so the manage rows show them as missing.
+static int RenderPalette(const char *path, PaletteMode mode, BOOL focused, NSString *step) {
   [NSApplication sharedApplication];
   NSMutableArray *(^windows)(NSUInteger) = ^NSMutableArray *(NSUInteger count) {
     NSMutableArray *array = [NSMutableArray array];
-    for (NSUInteger i = 0; i < count; i++) [array addObject:@{}];
+    for (NSUInteger i = 0; i < count; i++) {
+      [array addObject:@{WindowKeyApp: @"TextEdit", WindowKeyTitle: [NSString stringWithFormat:@"Notes %lu.txt", (unsigned long)i + 1]}];
+    }
     return array;
   };
   GroupStore *store = TestStore(@{@"Writing": windows(2), @"Research": windows(3), @"Music": windows(1)}, @[@"Writing", @"Research", @"Music"]);
   GroupPalette *palette = [[GroupPalette alloc] initWithStore:store mode:mode suggestion:mode == PaletteModeAdd ? @"Notes" : nil];
+  if ([step isEqualToString:@"windows"]) [palette openSelected];
+  if ([step isEqualToString:@"rename"] || [step isEqualToString:@"refused"]) [palette beginRename];
+  if ([step isEqualToString:@"refused"]) { Type(palette, @"Research"); Press(palette, @selector(insertNewline:)); }
+  if ([step isEqualToString:@"delete"]) [palette requestDelete];
   if (focused) {
     [palette.window makeKeyAndOrderFront:nil];
     [palette.window makeFirstResponder:palette.search];
@@ -315,6 +324,83 @@ static int TestRecorder(void) {
   return 0;
 }
 
+// Drives the manage palette with the keys the user presses, against a throwaway store.
+static int TestManage(void) {
+  [NSApplication sharedApplication];
+  NSString *suite = @"local.constellations.test.manage";
+  NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+  [defaults removePersistentDomainForName:suite];
+  GroupStore *store = [[GroupStore alloc] initWithDefaults:defaults];
+  NSDictionary *(^window)(NSString *, NSInteger) = ^NSDictionary *(NSString *title, NSInteger identifier) {
+    return @{WindowKeyApp: @"TextEdit", WindowKeyTitle: title, WindowKeyID: @(identifier), WindowKeyPID: @(getpid())};
+  };
+  store.groups = [@{@"Writing": [@[window(@"Chapter.txt", 1), window(@"Outline.txt", 2)] mutableCopy],
+                    @"Research": [@[window(@"Reading.txt", 3)] mutableCopy],
+                    @"Music": [NSMutableArray array]} mutableCopy];
+  store.recent = [@[@"Writing", @"Research", @"Music"] mutableCopy];
+  NSEventModifierFlags command = NSEventModifierFlagCommand;
+  NSEvent *commandDelete = KeyPress(kVK_Delete, command, @"\x7f");
+  NSEvent *commandR = KeyPress(kVK_ANSI_R, command, @"r");
+
+  GroupPalette *palette = [[GroupPalette alloc] initWithStore:store mode:PaletteModeManage suggestion:nil];
+  if (![palette.matches isEqualToArray:store.recent]) return 50;
+  if (![[palette detailOfRow:0] isEqualToString:@"⌘R rename  ⌘⌫ delete"] || ![[palette detailOfRow:1] isEqualToString:@"1 window"]) return 51;
+
+  // Return opens the windows. Command-Delete removes one. Escape goes back.
+  Press(palette, @selector(insertNewline:));
+  if (palette.manageState != PaletteManageWindows || ![palette.managed isEqualToString:@"Writing"] || palette.rowCount != 2) return 52;
+  if (![[palette titleOfRow:0] containsString:@"Chapter.txt"] || ![[palette detailOfRow:0] isEqualToString:@"⌘⌫ remove"] || [palette detailOfRow:1].length) return 53;
+  Press(palette, @selector(moveDown:));
+  if (![palette handleKeyEquivalent:commandDelete]) return 54;
+  if (store.groups[@"Writing"].count != 1 || palette.rowCount != 1) return 55;
+  Type(palette, @"zzz");
+  if (palette.rowCount != 0) return 56;
+  Press(palette, @selector(cancelOperation:));
+  if (palette.manageState != PaletteManageList || palette.table.selectedRow != 0 || palette.search.stringValue.length) return 57;
+
+  // Command-R renames in the same panel. A taken name is refused, and typing clears the refusal.
+  if (![palette handleKeyEquivalent:commandR] || palette.manageState != PaletteManageRename) return 58;
+  if (![palette.search.stringValue isEqualToString:@"Writing"]) return 59;
+  Type(palette, @"research");
+  Press(palette, @selector(insertNewline:));
+  if (palette.manageState != PaletteManageRename || ![palette.renameProblem isEqualToString:@"Name already in use"]) return 60;
+  if (![[palette detailOfRow:0] isEqualToString:@"Name already in use"]) return 61;
+  Type(palette, @"Notes");
+  if (palette.renameProblem) return 62;
+  Press(palette, @selector(insertNewline:));
+  if (palette.manageState != PaletteManageList || store.groups[@"Notes"].count != 1 || store.groups[@"Writing"]) return 63;
+  if (![store.recent[0] isEqualToString:@"Notes"] || ![palette.matches[0] isEqualToString:@"Notes"] || palette.table.selectedRow != 0) return 64;
+  [palette handleKeyEquivalent:commandR];
+  Type(palette, @"Zzz");
+  Press(palette, @selector(cancelOperation:));  // Escape leaves the rename
+  if (palette.manageState != PaletteManageList || store.groups[@"Notes"] == nil || store.groups[@"Zzz"]) return 65;
+  GroupStore *reloaded = [[GroupStore alloc] initWithDefaults:defaults];
+  [reloaded load];
+  if (reloaded.groups[@"Notes"].count != 1 || reloaded.groups[@"Writing"]) return 66;  // each change was saved
+
+  // Delete asks first. Moving or Escape cancels it. A second Command-Delete deletes.
+  Press(palette, @selector(moveDown:));
+  [palette handleKeyEquivalent:commandDelete];
+  if (!palette.confirmingDelete || ![[palette detailOfRow:1] isEqualToString:@"⌘⌫ again to delete"] || store.groups[@"Research"] == nil) return 67;
+  Press(palette, @selector(moveDown:));
+  if (palette.confirmingDelete) return 68;
+  Press(palette, @selector(moveUp:));
+  [palette handleKeyEquivalent:commandDelete];
+  Press(palette, @selector(cancelOperation:));
+  if (palette.confirmingDelete || palette.closing || store.groups[@"Research"] == nil) return 69;
+  [palette handleKeyEquivalent:commandDelete];
+  [palette handleKeyEquivalent:commandDelete];
+  if (store.groups[@"Research"] || ![palette.matches isEqualToArray:(@[@"Notes", @"Music"])] || palette.table.selectedRow != 1) return 70;
+
+  // Escape on the list closes the palette.
+  Press(palette, @selector(cancelOperation:));
+  if (!palette.closing) return 71;
+
+  [defaults removePersistentDomainForName:suite];
+  puts("Manage opened, removed, renamed and deleted from the keyboard.");
+  return 0;
+}
+
 #pragma mark - Entry point
 
 int main(int argc, const char **argv) {
@@ -323,6 +409,7 @@ int main(int argc, const char **argv) {
     if (argc == 2 && strcmp(argv[1], "--test-palette") == 0) return TestPalette();
     if (argc == 2 && strcmp(argv[1], "--test-shortcuts") == 0) return TestShortcuts();
     if (argc == 2 && strcmp(argv[1], "--test-recorder") == 0) return TestRecorder();
+    if (argc == 2 && strcmp(argv[1], "--test-manage") == 0) return TestManage();
     // --render-shortcuts <png> [dark] [recording]
     if (argc >= 3 && strcmp(argv[1], "--render-shortcuts") == 0) {
       BOOL dark = NO, recording = NO;
@@ -332,17 +419,21 @@ int main(int argc, const char **argv) {
       }
       return RenderShortcuts(argv[2], dark, recording);
     }
-    // --render-palette <png> [add|layout|manage] [focus]; recall is the default mode
+    // --render-palette <png> [add|layout|manage|windows|rename|refused|delete] [focus]
+    // Recall is the default mode. The last four are states of manage.
     if (argc >= 3 && strcmp(argv[1], "--render-palette") == 0) {
       PaletteMode mode = PaletteModeRecall;
       BOOL focused = NO;
+      NSString *step = nil;
       for (int i = 3; i < argc; i++) {
-        if (strcmp(argv[i], "add") == 0) mode = PaletteModeAdd;
-        if (strcmp(argv[i], "layout") == 0) mode = PaletteModeUpdateLayout;
-        if (strcmp(argv[i], "manage") == 0) mode = PaletteModeManage;
-        if (strcmp(argv[i], "focus") == 0) focused = YES;
+        NSString *word = [NSString stringWithUTF8String:argv[i]];
+        if ([word isEqualToString:@"add"]) mode = PaletteModeAdd;
+        if ([word isEqualToString:@"layout"]) mode = PaletteModeUpdateLayout;
+        if ([word isEqualToString:@"manage"]) mode = PaletteModeManage;
+        if ([@[@"windows", @"rename", @"refused", @"delete"] containsObject:word]) { mode = PaletteModeManage; step = word; }
+        if ([word isEqualToString:@"focus"]) focused = YES;
       }
-      return RenderPalette(argv[2], mode, focused);
+      return RenderPalette(argv[2], mode, focused, step);
     }
 
     if (!SpacesAvailable() || !WindowsAvailable()) {

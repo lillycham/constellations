@@ -2,6 +2,10 @@
 
 static NSString * const StorageKey = @"ConstellationsGroupsV1";
 
+@interface GroupStore ()
+@property NSUserDefaults *defaults;
+@end
+
 @implementation GroupStore
 
 + (instancetype)shared {
@@ -11,16 +15,19 @@ static NSString * const StorageKey = @"ConstellationsGroupsV1";
   return store;
 }
 
-- (instancetype)init {
+- (instancetype)init { return [self initWithDefaults:NSUserDefaults.standardUserDefaults]; }
+
+- (instancetype)initWithDefaults:(NSUserDefaults *)defaults {
   self = [super init];
   if (!self) return nil;
+  _defaults = defaults;
   _groups = [NSMutableDictionary dictionary];
   _recent = [NSMutableArray array];
   return self;
 }
 
 - (void)load {
-  NSDictionary *stored = [NSUserDefaults.standardUserDefaults dictionaryForKey:StorageKey];
+  NSDictionary *stored = [self.defaults dictionaryForKey:StorageKey];
   self.groups = [NSMutableDictionary dictionary];
   self.recent = [NSMutableArray array];
 
@@ -49,7 +56,7 @@ static NSString * const StorageKey = @"ConstellationsGroupsV1";
 }
 
 - (void)save {
-  [NSUserDefaults.standardUserDefaults setObject:@{@"groups": self.groups, @"recent": self.recent} forKey:StorageKey];
+  [self.defaults setObject:@{@"groups": self.groups, @"recent": self.recent} forKey:StorageKey];
 }
 
 - (void)markRecent:(NSString *)name {
@@ -69,6 +76,13 @@ static NSString * const StorageKey = @"ConstellationsGroupsV1";
 - (void)deleteGroup:(NSString *)name {
   [self.groups removeObjectForKey:name];
   [self.recent removeObject:name];
+  [self save];
+}
+
+- (void)removeWindowAtIndex:(NSUInteger)index fromGroup:(NSString *)name {
+  NSMutableArray *members = self.groups[name];
+  if (index >= members.count) return;
+  [members removeObjectAtIndex:index];
   [self save];
 }
 

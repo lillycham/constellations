@@ -281,92 +281,10 @@ void ActionSummonGroup(void) {
 
 #pragma mark - Manage
 
-typedef NS_ENUM(NSModalResponse, ManageButton) {
-  ManageDone = NSAlertFirstButtonReturn,
-  ManageRemoveWindow,
-  ManageRename,
-  ManageDelete,
-};
-
-static NSPopUpButton *MemberPopup(NSArray *members) {
-  NSArray *windowInfo = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
-  NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 360, 28) pullsDown:NO];
-  for (NSDictionary *record in members) {
-    NSString *suffix = WindowIsLive(record, windowInfo) ? @"" : @" (missing)";
-    [popup addItemWithTitle:[WindowDescription(record) stringByAppendingString:suffix]];
-  }
-  return popup;
-}
-
-// Asks for a new name. Returns the name, or nil if cancelled or unusable
-// (an alert explains the unusable case).
-static NSString *PromptRename(GroupStore *store, NSString *current) {
-  NSAlert *rename = [NSAlert new];
-  rename.messageText = @"Rename constellation";
-  NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
-  field.stringValue = current;
-  rename.accessoryView = field;
-  [rename addButtonWithTitle:@"Rename"];
-  [rename addButtonWithTitle:@"Cancel"];
-  [rename.window setInitialFirstResponder:field];
-  if ([rename runModal] != NSAlertFirstButtonReturn) return nil;
-
-  NSString *newName = TrimmedString(field.stringValue);
-  if (!newName.length || [store hasGroupNamed:newName ignoring:current]) {
-    ActionsShowAlert(@"Name unavailable", @"Choose a nonempty name that is not already in use.");
-    return nil;
-  }
-  return newName;
-}
-
-static BOOL ConfirmDelete(NSString *name) {
-  NSAlert *confirm = [NSAlert new];
-  confirm.messageText = [NSString stringWithFormat:@"Delete %@?", name];
-  confirm.informativeText = @"This removes the constellation and its saved layout.";
-  [confirm addButtonWithTitle:@"Delete"];
-  [confirm addButtonWithTitle:@"Cancel"];
-  return [confirm runModal] == NSAlertFirstButtonReturn;
-}
-
+// The manage palette opens windows, renames and deletes itself, and saves each change.
 void ActionManageGroups(void) {
   if (summonInProgress) return;
-  GroupStore *store = GroupStore.shared;
-  if (!store.groups.count) { ActionsShowAlert(@"No constellations yet", @"Add a window to a constellation first."); return; }
-
-  NSString *name = PickGroup(store, PaletteModeManage, nil);
-  if (!name) return;
-
-  while (store.groups[name]) {
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = [NSString stringWithFormat:@"Manage %@", name];
-    alert.informativeText = @"Select a window to remove it. Missing windows can be added again.";
-    NSPopUpButton *popup = MemberPopup(store.groups[name]);
-    alert.accessoryView = popup;
-    [alert addButtonWithTitle:@"Done"];
-    [alert addButtonWithTitle:@"Remove window"];
-    [alert addButtonWithTitle:@"Rename"];
-    [alert addButtonWithTitle:@"Delete constellation"];
-    [NSApp activateIgnoringOtherApps:YES];
-
-    switch ((ManageButton)[alert runModal]) {
-      case ManageRemoveWindow: {
-        NSInteger index = popup.indexOfSelectedItem;
-        if (index >= 0 && index < (NSInteger)store.groups[name].count) {
-          [store.groups[name] removeObjectAtIndex:(NSUInteger)index];
-          [store save];
-        }
-        break;
-      }
-      case ManageRename: {
-        NSString *newName = PromptRename(store, name);
-        if (newName) { [store renameGroup:name to:newName]; name = newName; }
-        break;
-      }
-      case ManageDelete:
-        if (ConfirmDelete(name)) { [store deleteGroup:name]; return; }
-        break;
-      default:
-        return;
-    }
-  }
+  if (!GroupStore.shared.groups.count) { ActionsShowAlert(@"No constellations yet", @"Add a window to a constellation first."); return; }
+  PickGroup(GroupStore.shared, PaletteModeManage, nil);
 }
+

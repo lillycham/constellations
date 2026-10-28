@@ -1,5 +1,7 @@
 #import "Palette.h"
+#import <Carbon/Carbon.h>
 #import "Shortcuts.h"
+#import "Windows.h"
 
 static const CGFloat PaletteWidth = 520, PaletteHeight = 362, HeaderHeight = 48;
 static const CGFloat RowIconInset = 27;
@@ -42,11 +44,27 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
 }
 
 @interface PalettePanel : NSPanel
+// Gets every key equivalent first. The palette uses it for ⌘R and ⌘⌫.
+@property (copy) BOOL (^keyEquivalentHandler)(NSEvent *);
 @end
 
 @implementation PalettePanel
 - (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+  if (self.keyEquivalentHandler && self.keyEquivalentHandler(event)) return YES;
+  return [super performKeyEquivalent:event];
+}
 @end
+
+static NSDictionary *HeaderTitleAttributes(void) {
+  return @{NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
+           NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.7],
+           NSKernAttributeName: @0.6};
+}
+
+static NSString *Trimmed(NSString *string) {
+  return [string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
 
 // A table cell that draws its text in the vertical middle of the row, inset from the left.
 // With an icon set, the icon sits at the left edge and the text moves right of it.
@@ -87,6 +105,12 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
 @property PaletteMode mode;
 @property NSImage *constellationIcon;
 @property NSImage *createIcon;
+@property NSTextField *titleLabel;
+@property (readwrite) PaletteManageState manageState;
+@property (readwrite) NSString *managed;
+@property (readwrite) BOOL confirmingDelete;
+@property (readwrite) NSString *renameProblem;
+@property NSArray<NSDictionary *> *windowRows;  // title, index in the constellation, icon
 @end
 
 @implementation GroupPalette
@@ -115,6 +139,8 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   panel.backgroundColor = NSColor.clearColor;
   panel.hasShadow = YES;
   panel.level = NSFloatingWindowLevel;
+  __weak GroupPalette *weakSelf = self;
+  ((PalettePanel *)panel).keyEquivalentHandler = ^BOOL(NSEvent *event) { return [weakSelf handleKeyEquivalent:event]; };
 
   NSView *content = [self makeContentView:frame];
   panel.contentView = content;
@@ -160,13 +186,11 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   icon.image = PaletteModeIcon(self.mode, 18, [NSColor colorWithWhite:1 alpha:0.7]);
   [header addSubview:icon];
 
-  NSString *title = PaletteModeName(self.mode).uppercaseString;
-  NSDictionary *titleAttributes = @{NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
-                                    NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.7],
-                                    NSKernAttributeName: @0.6};
-  NSTextField *label = [NSTextField labelWithAttributedString:[[NSAttributedString alloc] initWithString:title attributes:titleAttributes]];
+  NSTextField *label = [NSTextField labelWithString:@""];
   label.frame = NSMakeRect(52, 15, 300, 18);
   [header addSubview:label];
+  self.titleLabel = label;
+  [self updateHeader];
 
   // Right-aligned with the detail column below it.
   NSMutableParagraphStyle *rightAligned = [NSMutableParagraphStyle new];
@@ -183,6 +207,14 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   return header;
 }
 
+// The title names the action. Inside manage it names the open constellation, or the rename.
+- (void)updateHeader {
+  NSString *title = PaletteModeName(self.mode).uppercaseString;
+  if (self.mode == PaletteModeManage && self.manageState == PaletteManageWindows) title = self.managed.uppercaseString;
+  if (self.mode == PaletteModeManage && self.manageState == PaletteManageRename) title = @"RENAME CONSTELLATION";
+  self.titleLabel.attributedStringValue = [[NSAttributedString alloc] initWithString:title attributes:HeaderTitleAttributes()];
+}
+
 - (NSView *)makeSearchIcon {
   // Centred on the text of the field beside it, which sits about 295pt up from the bottom.
   // Sized to the text, as in Spotlight.
@@ -193,14 +225,15 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   return icon;
 }
 
-- (NSView *)makeSearchField {
-  NSString *placeholder = self.mode == PaletteModeAdd ? @"Find or create a constellation…" : @"Search constellations…";
-  NSFont *font = [NSFont systemFontOfSize:22];
-  // The placeholder needs its own font, or it shrinks to the default size once the field is focused.
-  NSDictionary *attributes = @{NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.55], NSFontAttributeName: font};
+// The placeholder needs its own font, or it shrinks to the default size once the field is focused.
+- (void)setPlaceholder:(NSString *)placeholder {
+  NSDictionary *attributes = @{NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.55], NSFontAttributeName: [NSFont systemFontOfSize:22]};
+  self.search.placeholderAttributedString = [[NSAttributedString alloc] initWithString:placeholder attributes:attributes];
+}
 
+- (NSView *)makeSearchField {
+  NSFont *font = [NSFont systemFontOfSize:22];
   NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(54, 274, 444, 34)];
-  field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:placeholder attributes:attributes];
   field.delegate = self;
   field.bezeled = NO;
   field.bordered = NO;
@@ -210,6 +243,7 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   field.font = font;
   field.textColor = NSColor.whiteColor;
   self.search = field;
+  [self setPlaceholder:self.mode == PaletteModeAdd ? @"Find or create a constellation…" : @"Search constellations…"];
   return field;
 }
 
@@ -235,7 +269,7 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   nameCell.textColor = NSColor.whiteColor;
   nameCell.lineBreakMode = NSLineBreakByTruncatingTail;
   nameColumn.dataCell = nameCell;
-  nameColumn.width = 340;
+  nameColumn.width = 300;  // with the detail column, within the 500pt the rows have
   [table addTableColumn:nameColumn];
   table.columnAutoresizingStyle = NSTableViewFirstColumnOnlyAutoresizingStyle;
 
@@ -245,7 +279,7 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   detailCell.textColor = [NSColor colorWithWhite:1 alpha:0.65];
   detailCell.alignment = NSTextAlignmentRight;
   detailColumn.dataCell = detailCell;
-  detailColumn.width = 140;
+  detailColumn.width = 190;  // wide enough for the keys shown on the selected row in manage
   [table addTableColumn:detailColumn];
   table.headerView = nil;
   table.focusRingType = NSFocusRingTypeNone;
@@ -273,8 +307,69 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   return candidate;
 }
 
+- (BOOL)managing { return self.mode == PaletteModeManage; }
+
+- (NSInteger)rowCount {
+  return (self.managing && self.manageState == PaletteManageWindows) ? (NSInteger)self.windowRows.count : (NSInteger)self.matches.count;
+}
+
+- (void)selectRow:(NSInteger)row {
+  NSInteger count = [self rowCount];
+  if (!count) return;
+  row = MAX(0, MIN(row, count - 1));
+  [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+  [self.table scrollRowToVisible:row];
+}
+
+- (void)reloadSelecting:(NSInteger)row {
+  self.confirmingDelete = NO;
+  [self.table reloadData];
+  [self selectRow:row];
+}
+
+// The second column of a row can change with the selection, so it is drawn again.
+- (void)refreshDetails {
+  NSInteger count = [self rowCount];
+  if (!self.managing || !count) return;
+  [self.table reloadDataForRowIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, (NSUInteger)count)] columnIndexes:[NSIndexSet indexSetWithIndex:1]];
+}
+
+// The windows of the open constellation that match the query, with their position in it.
+- (void)refreshWindowsForQuery:(NSString *)query {
+  NSArray *windowInfo = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
+  NSColor *dim = [NSColor colorWithWhite:1 alpha:0.45];
+  NSMutableArray *rows = [NSMutableArray array];
+  NSArray *members = self.store.groups[self.managed];
+  for (NSUInteger index = 0; index < members.count; index++) {
+    NSDictionary *record = members[index];
+    BOOL live = WindowIsLive(record, windowInfo);
+    NSString *title = [WindowDescription(record) stringByAppendingString:live ? @"" : @" (missing)"];
+    if (query.length && ![title localizedCaseInsensitiveContainsString:query]) continue;
+
+    NSImage *icon = nil;
+    if (live) {
+      NSImage *appIcon = [NSRunningApplication runningApplicationWithProcessIdentifier:[record[WindowKeyPID] intValue]].icon;
+      icon = [appIcon copy];
+      icon.size = NSMakeSize(18, 18);
+    }
+    [rows addObject:@{@"title": title, @"index": @(index), @"icon": icon ?: Symbol(@"macwindow", 15, dim)}];
+  }
+  self.windowRows = rows;
+  [self reloadSelecting:0];
+}
+
 - (void)refresh {
-  NSString *query = [self.search.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  NSString *query = Trimmed(self.search.stringValue);
+  if (self.managing && self.manageState == PaletteManageRename) {
+    self.renameProblem = nil;  // typing a new name clears the last refusal
+    [self reloadSelecting:0];
+    return;
+  }
+  if (self.managing && self.manageState == PaletteManageWindows) {
+    [self refreshWindowsForQuery:query];
+    return;
+  }
+
   NSString *creatable = [self creatableNameForQuery:query];
   NSMutableArray *matches = [NSMutableArray array];
 
@@ -289,30 +384,56 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   self.createName = creatable;
   self.createRow = creatable ? (NSInteger)[matches indexOfObject:creatable] : -1;
   self.matches = matches;
-  [self.table reloadData];
-  if (matches.count) [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+  [self reloadSelecting:0];
 }
 
 #pragma mark - Table
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-  return self.matches.count;
-}
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return [self rowCount]; }
 
 - (BOOL)isCreateRow:(NSInteger)row { return self.createName && row == self.createRow; }
 
-- (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-  NSString *name = self.matches[(NSUInteger)row];
-  if ([column.identifier isEqualToString:@"name"]) return name;
+- (NSString *)titleOfRow:(NSInteger)row {
+  if (self.managing && self.manageState == PaletteManageWindows) return self.windowRows[(NSUInteger)row][@"title"];
+  return self.matches[(NSUInteger)row];
+}
+
+// In manage, the selected row shows the keys that act on it. Other rows show their state.
+- (NSString *)detailOfRow:(NSInteger)row {
+  BOOL selected = self.table.selectedRow == row;
+  if (self.managing) {
+    switch (self.manageState) {
+      case PaletteManageWindows: return selected ? @"⌘⌫ remove" : @"";
+      case PaletteManageRename: return self.renameProblem ?: @"";
+      case PaletteManageList:
+        if (selected) return self.confirmingDelete ? @"⌘⌫ again to delete" : @"⌘R rename  ⌘⌫ delete";
+        break;
+    }
+  }
   if ([self isCreateRow:row]) return @"Add windows";
-  NSUInteger count = self.store.groups[name].count;
+  NSUInteger count = self.store.groups[self.matches[(NSUInteger)row]].count;
   return [NSString stringWithFormat:@"%lu %@", (unsigned long)count, count == 1 ? @"window" : @"windows"];
 }
 
-// The cell is shared by every row, so the icon is set just before each row draws.
+- (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+  return [column.identifier isEqualToString:@"name"] ? [self titleOfRow:row] : [self detailOfRow:row];
+}
+
+// The cells are shared by every row, so the icon and the colour are set just before each row draws.
 - (void)tableView:(NSTableView *)tableView willDisplayCell:(id)cell forTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-  if (![column.identifier isEqualToString:@"name"]) return;
-  ((CenteredTextFieldCell *)cell).icon = [self isCreateRow:row] ? self.createIcon : self.constellationIcon;
+  CenteredTextFieldCell *textCell = cell;
+  if ([column.identifier isEqualToString:@"detail"]) {
+    BOOL warning = self.managing && ((self.confirmingDelete && row == self.table.selectedRow) || (self.manageState == PaletteManageRename && self.renameProblem));
+    textCell.textColor = warning ? NSColor.systemRedColor : [NSColor colorWithWhite:1 alpha:0.65];
+    return;
+  }
+  if (self.managing && self.manageState == PaletteManageWindows) textCell.icon = self.windowRows[(NSUInteger)row][@"icon"];
+  else textCell.icon = [self isCreateRow:row] ? self.createIcon : self.constellationIcon;
+}
+
+- (void)tableViewSelectionDidChange:(NSNotification *)notification {
+  self.confirmingDelete = NO;  // moving away cancels a delete that waits for its second press
+  [self refreshDetails];
 }
 
 #pragma mark - Closing
@@ -344,11 +465,116 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
   }];
 }
 
+// Return. Manage works on the selected constellation. The other modes choose it.
 - (void)confirm {
+  if (self.managing) {
+    switch (self.manageState) {
+      case PaletteManageList: [self openSelected]; break;
+      case PaletteManageWindows: break;
+      case PaletteManageRename: [self commitRename]; break;
+    }
+    return;
+  }
   NSInteger row = self.table.selectedRow;
   if (row < 0 || row >= (NSInteger)self.matches.count) return;
   self.choice = self.matches[(NSUInteger)row];
   [self dismiss];
+}
+
+#pragma mark - Manage
+
+- (BOOL)selectedRowIsValid {
+  NSInteger row = self.table.selectedRow;
+  return row >= 0 && row < [self rowCount];
+}
+
+- (void)openSelected {
+  if (!self.managing || self.manageState != PaletteManageList || ![self selectedRowIsValid]) return;
+  self.managed = self.matches[(NSUInteger)self.table.selectedRow];
+  self.manageState = PaletteManageWindows;
+  self.search.stringValue = @"";
+  [self setPlaceholder:@"Search windows…"];
+  [self updateHeader];
+  [self refresh];
+}
+
+// Back to the constellations, with the one just left selected.
+- (void)returnToList {
+  NSString *left = self.managed;
+  self.manageState = PaletteManageList;
+  self.managed = nil;
+  self.renameProblem = nil;
+  self.search.stringValue = @"";
+  [self setPlaceholder:@"Search constellations…"];
+  [self updateHeader];
+  [self refresh];
+  NSUInteger index = left ? [self.matches indexOfObject:left] : NSNotFound;
+  if (index != NSNotFound) [self selectRow:(NSInteger)index];
+}
+
+- (void)beginRename {
+  if (!self.managing || self.manageState != PaletteManageList || ![self selectedRowIsValid]) return;
+  self.managed = self.matches[(NSUInteger)self.table.selectedRow];
+  self.manageState = PaletteManageRename;
+  self.renameProblem = nil;
+  self.matches = @[self.managed];
+  self.createRow = -1;
+  self.search.stringValue = self.managed;
+  [self updateHeader];
+  [self reloadSelecting:0];
+  [self.search selectText:nil];
+}
+
+- (void)commitRename {
+  NSString *newName = Trimmed(self.search.stringValue);
+  NSString *problem = nil;
+  if (!newName.length) problem = @"Name can’t be empty";
+  else if ([self.store hasGroupNamed:newName ignoring:self.managed]) problem = @"Name already in use";
+  if (problem) {
+    self.renameProblem = problem;
+    [self reloadSelecting:0];
+    return;
+  }
+  if (![newName isEqualToString:self.managed]) [self.store renameGroup:self.managed to:newName];
+  self.managed = newName;
+  [self returnToList];
+}
+
+// The first press asks, on the row itself. A second press deletes. Any other key cancels.
+- (void)requestDelete {
+  if (!self.managing || self.manageState != PaletteManageList || ![self selectedRowIsValid]) return;
+  if (!self.confirmingDelete) {
+    self.confirmingDelete = YES;
+    [self refreshDetails];
+    return;
+  }
+  NSInteger row = self.table.selectedRow;
+  [self.store deleteGroup:self.matches[(NSUInteger)row]];
+  [self refresh];
+  if (![self rowCount]) { [self dismiss]; return; }
+  [self selectRow:row];
+}
+
+- (void)removeSelectedWindow {
+  if (!self.managing || self.manageState != PaletteManageWindows || ![self selectedRowIsValid]) return;
+  NSInteger row = self.table.selectedRow;
+  NSUInteger index = [self.windowRows[(NSUInteger)row][@"index"] unsignedIntegerValue];
+  [self.store removeWindowAtIndex:index fromGroup:self.managed];
+  [self refresh];
+  [self selectRow:row];
+}
+
+- (BOOL)handleKeyEquivalent:(NSEvent *)event {
+  if (!self.managing || event.type != NSEventTypeKeyDown) return NO;
+  NSEventModifierFlags flags = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
+  if (flags != NSEventModifierFlagCommand) return NO;
+
+  if (event.keyCode == kVK_ANSI_R && self.manageState == PaletteManageList) { [self beginRename]; return YES; }
+  if (event.keyCode == kVK_Delete) {
+    if (self.manageState == PaletteManageList) { [self requestDelete]; return YES; }
+    if (self.manageState == PaletteManageWindows) { [self removeSelectedWindow]; return YES; }
+  }
+  return NO;
 }
 
 #pragma mark - Keyboard
@@ -356,16 +582,25 @@ NSImage *PaletteModeIcon(PaletteMode mode, CGFloat size, NSColor *colour) {
 - (void)controlTextDidChange:(NSNotification *)notification { [self refresh]; }
 
 - (void)moveSelectionBy:(NSInteger)delta {
-  if (!self.matches.count) return;
-  NSInteger last = (NSInteger)self.matches.count - 1;
-  NSInteger row = MAX(0, MIN(self.table.selectedRow + delta, last));
-  [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-  [self.table scrollRowToVisible:row];
+  if (![self rowCount]) return;
+  [self selectRow:self.table.selectedRow + delta];
+}
+
+// Escape goes back one step: out of a rename or a constellation, out of a pending delete,
+// and only then closes the palette.
+- (void)cancel {
+  if (self.managing && self.manageState != PaletteManageList) { [self returnToList]; return; }
+  if (self.confirmingDelete) {
+    self.confirmingDelete = NO;
+    [self refreshDetails];
+    return;
+  }
+  [self dismiss];
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
   if (command == @selector(insertNewline:)) { [self confirm]; return YES; }
-  if (command == @selector(cancelOperation:)) { [self dismiss]; return YES; }
+  if (command == @selector(cancelOperation:)) { [self cancel]; return YES; }
   if (command == @selector(moveDown:)) { [self moveSelectionBy:1]; return YES; }
   if (command == @selector(moveUp:)) { [self moveSelectionBy:-1]; return YES; }
   return NO;
